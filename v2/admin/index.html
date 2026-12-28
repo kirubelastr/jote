@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jote admin</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%238f000d'/%3E%3Cpath d='M16 16V1a15 15 0 0 1 13 22z' fill='%23ffc928'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/admin.css">
+<script src="/barcode.js" defer></script>
+<script type="module" src="/admin.js"></script>
+</head>
+<body>
+<form id="login" hidden>
+  <h1>Jote admin</h1>
+  <label for="name">Name</label>
+  <input id="name" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+  <label for="password">Password</label>
+  <input id="password" type="password" autocomplete="current-password" required>
+  <p id="loginError" class="error" role="alert"></p>
+  <button class="main">Sign in</button>
+</form>
+
+<div id="app" hidden>
+  <header>
+    <h1>Jote admin</h1>
+    <nav id="tabs" aria-label="Pages"></nav>
+    <span id="me"></span>
+    <button id="logout">Sign out</button>
+  </header>
+  <p id="alert" role="alert" hidden></p>
+  <main id="page"></main>
+</div>
+
+<dialog id="playerBox"><div id="playerBody"></div><button data-close>Close</button></dialog>
+<dialog id="paperBox"><div id="papers"></div><div class="row noprint"><button data-close>Close</button><button class="main" id="printNow">Print</button></div></dialog>
+<dialog id="confirmBox">
+  <form method="dialog">
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmText"></p>
+    <div id="reasonRow"><label for="reason">Reason (kept in the admin record)</label><input id="reason" maxlength="120"></div>
+    <p id="confirmError" class="error" role="alert"></p>
+    <div class="row"><button value="no" formnovalidate>Cancel</button><button value="yes" class="main" id="confirmYes"></button></div>
+  </form>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f0561d">
+<title>Jote</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23f4b41a'/%3E%3Cpath d='M16 16V1a15 15 0 0 1 13 22z' fill='%236d0f18'/%3E%3C/svg%3E">
+<link rel="preload" href="/bg.jpg" as="image">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Jote</h1>
+    <p id="balance" aria-label="Your coins"><b>0</b> coins</p>
+    <button id="menuButton" class="quiet">Menu</button>
+  </header>
+
+  <section id="stage" aria-label="Wheel">
+    <canvas id="wheel" role="img" aria-label="Player wheel, Jote wheel and Order wheel"></canvas>
+    <button id="skip" class="quiet" hidden>Skip</button>
+  </section>
+  <p id="message" aria-live="polite"></p>
+
+  <section id="board" aria-label="Players and results">
+    <ol id="seats"></ol>
+    <div id="strip"><h2>Previous spins</h2><span id="count"></span></div>
+    <ol id="results"></ol>
+  </section>
+
+  <footer>
+    <div id="stakes" role="group" aria-label="Bet"></div>
+    <button id="bet" class="main">Bet</button>
+  </footer>
+</main>
+
+<dialog id="welcome">
+  <form method="dialog">
+    <h2>Welcome to Jote</h2>
+    <ol class="how">
+      <li><b>Pick a player seat</b> The house plays the empty ones.</li>
+      <li><b>Pick a chip and bet</b> Everyone at the table bets the same.</li>
+      <li><b>Watch the three wheels</b> They show who gets paid, in what order, and how much.</li>
+    </ol>
+    <p class="tip">Bet 10 and land on 2×, and you get 20 coins.</p>
+    <label for="newName">Your name</label>
+    <input id="newName" maxlength="16" autocomplete="nickname" required>
+    <p class="error" id="welcomeError" aria-live="polite"></p>
+    <button class="main" value="ok">Play with 1,000 coins</button>
+  </form>
+</dialog>
+
+<dialog id="menu">
+  <div class="top"><h2>Menu</h2><button class="quiet" data-close>Close</button></div>
+  <button data-open="howBox" class="main">How to play</button>
+  <h3>My player</h3>
+  <form id="profileForm"><label for="myName">Name</label>
+    <div class="row"><input id="myName" maxlength="16" autocomplete="nickname"><button>Save</button></div></form>
+  <h3>Play with friends</h3>
+  <p>The house plays every empty seat, so you can always play alone.</p>
+  <p>Your table code is <b id="code"></b></p>
+  <button id="share">Share invite link</button>
+  <form id="joinForm"><label for="joinCode">Join a friend's table</label>
+    <div class="row"><input id="joinCode" maxlength="5" autocapitalize="characters" autocomplete="off" placeholder="5 letters"><button>Join</button></div></form>
+  <button id="leave">Go to my own table</button>
+  <p class="error" id="menuError" aria-live="polite"></p>
+  <h3>More</h3>
+  <button data-open="receipts">My receipts</button>
+  <button data-open="oddsBox">Odds and prizes</button>
+  <button data-open="fairBox">Check the last spin</button>
+  <button id="sound">Sound: on</button>
+</dialog>
+
+<dialog id="howBox">
+  <div class="top"><h2>How to play</h2><button class="quiet" data-close>Close</button></div>
+  <div id="howText"></div>
+  <p>If your seat is not picked, you lose your bet. Coins are free and have no cash value.</p>
+</dialog>
+
+<dialog id="receipts">
+  <div class="top"><h2>My receipts</h2><button class="quiet" data-close>Close</button></div>
+  <form id="checkForm"><label for="checkCode">Check any receipt</label>
+    <div class="row"><input id="checkCode" autocomplete="off" placeholder="Receipt number"><button>Check</button></div></form>
+  <p id="checkResult" aria-live="polite"></p>
+  <ul id="receiptList"></ul>
+</dialog>
+
+<dialog id="receipt">
+  <div class="top noprint"><h2>Receipt</h2><button class="quiet" data-close>Close</button></div>
+  <div id="paper"></div>
+  <button id="print" class="main noprint">Print</button>
+</dialog>
+
+<dialog id="oddsBox">
+  <div class="top"><h2>Odds and prizes</h2><button class="quiet" data-close>Close</button></div>
+  <p>What can happen to your bet on each spin:</p>
+  <ul id="oddsRows"></ul>
+  <p id="returned"></p>
+  <p>Every seat and every slice has the same chance.</p>
+</dialog>
+
+<dialog id="fairBox">
+  <div class="top"><h2>Check the last spin</h2><button class="quiet" data-close>Close</button></div>
+  <p>Before anyone bets, the game locks in a secret and shows its fingerprint. The secret is mixed with a random number from every player to make the result. When it can be reached, a public number that does not exist yet is mixed in too. It comes from drand, a network run by many independent organisations and used by blockchains.</p>
+  <p id="fairResult" aria-live="polite"></p>
+  <dl id="fairData"></dl>
+</dialog>
+</body>
+</html>

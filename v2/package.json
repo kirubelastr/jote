@@ -1,0 +1,14 @@
+{
+  "name": "jote-v2",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env scripts/supervisor.ts",
+    "test": "node --test --test-reporter=spec \"test/*.test.ts\"",
+    "admin": "node --env-file-if-exists=.env scripts/admin.ts",
+    "speed": "node scripts/speed.ts",
+    "audit-ledger": "node --env-file-if-exists=.env scripts/audit.ts"
+  }
+}
