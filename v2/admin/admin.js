@@ -82,7 +82,7 @@ async function showPlayer(id) {
     }))] : []));
   if (!$('playerBox').open) $('playerBox').showModal();
 }
-const WHERE = { guest: 'Online', desk: 'Control desk', demo: 'Demo' };
+const WHERE = { guest: 'Online', desk: 'Control desk', demo: 'Demo player', trial: 'Demo' };
 const betState = b => b.status === 'open' ? ['', 'Waiting'] : b.unpaid ? ['bad', b.status === 'refunded' ? 'Give back' : 'To pay'] : b.paidAt ? ['ok', 'Paid'] : b.status === 'refunded' ? ['', 'Cancelled'] : b.payout ? ['ok', 'Won'] : ['', 'Lost'];
 const tagOf = b => { const [cls, text] = betState(b); return el('span', `tag ${cls}`, text); };
 const betResult = b => b.status !== 'done' ? '–' : b.mult ? times(b.mult) : 'Not picked';
@@ -252,7 +252,7 @@ const pages = {
       el('div', 'tiles', tile('Coins bet', num(t.staked), `${num(t.bets)} bets, ${num(t.spins)} spins`), tile('Paid out', num(t.paid), t.staked ? `${percent(t.paid / t.staked)} of bets` : 'No bets'), tile('House gain', signed(gain), t.staked ? `${percent(gain / t.staked)} of bets` : 'No bets'),
         tile('Online players', signed(gain - t.deskStaked + t.deskPaid), `${num(t.staked - t.deskStaked)} bet, ${num(t.paid - t.deskPaid)} paid`), tile('Control desk', signed(t.deskStaked - t.deskPaid), `${num(t.deskStaked)} bet, ${num(t.deskPaid)} won`), tile('Tickets paid', num(t.handedOut), `${num(t.tickets)} tickets. Still to pay, all days: ${num(o.waiting.amount)} (${num(o.waiting.n)})`)),
       card('', el('div', 'top', el('h2', '', 'Each day'), button('Save as file', () => saveFile(`money-${o.from}-to-${o.to}`, heads, [...lines, sum]))), box,
-        el('p', 'quiet', `${o.correct ? 'Every bet and prize here was compared with the coin record, and they match.' : 'Some amounts do not match the coin record. Use "Check every coin" on the Today page.'} A bet counts on the day of its spin. ${t.demoStaked ? `Demo player, not counted above: ${num(t.demoStaked)} bet, ${num(t.demoPaid)} paid.` : ''}`)));
+        el('p', 'quiet', `${o.correct ? 'Every bet and prize here was compared with the coin record, and they match.' : 'Some amounts do not match the coin record. Use "Check every coin" on the Today page.'} A bet counts on the day of its spin. ${t.demoStaked ? `Demo, not counted above: ${num(t.demoStaked)} bet, ${num(t.demoPaid)} paid.` : ''}`)));
   },
   async Today(quiet) {
     const o = await api('overview', null, quiet), d = o.days.at(-1), h = o.health, kept = d.staked - d.paid, week = o.days.slice(-14).reduce((s, x) => ({ staked: s.staked + x.staked, paid: s.paid + x.paid }), { staked: 0, paid: 0 });

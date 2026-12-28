@@ -7,7 +7,7 @@ const UNPAID = "a.kind = 'desk' AND p.bet IS NULL AND (b.status = 'refunded' OR 
 const STATES: Record<string, string> = {
   open: "b.status = 'open'", won: "b.status = 'done' AND b.payout > 0", lost: "b.status = 'done' AND b.payout = 0", cancelled: "b.status = 'refunded'", unpaid: UNPAID, paid: 'p.bet IS NOT NULL',
 };
-const KINDS: Record<string, string> = { online: 'guest', desk: 'desk', demo: 'demo' };
+const KINDS: Record<string, string> = { online: "a.kind = 'guest'", desk: "a.kind = 'desk'", demo: "a.kind IN ('demo', 'trial')" };
 const LIST = `SELECT b.id, b.created, a.kind, a.name, b.account, b.code, b.seat, b.round, b.stake, b.mult, b.payout, b.status, l.id tx, p.ts paidAt, ${UNPAID} unpaid
   FROM bets b JOIN accounts a ON a.id = b.account LEFT JOIN ledger l ON l.reason = 'stake' AND l.ref = CAST(b.id AS TEXT) LEFT JOIN ticket_payouts p ON p.bet = b.id`;
 
@@ -20,7 +20,7 @@ export class Tickets {
   list(o: { find: string; state: string; where: string; from: number; to: number; before: number }) {
     const where = ['b.id < ?', 'b.created >= ?', 'b.created < ?'], args: Arg[] = [o.before, o.from, o.to], { find } = o;
     if (o.state) { if (!Object.hasOwn(STATES, o.state)) throw new GameError('Invalid filter'); where.push(`(${STATES[o.state]})`); }
-    if (o.where) { if (!Object.hasOwn(KINDS, o.where)) throw new GameError('Invalid filter'); where.push('a.kind = ?'); args.push(KINDS[o.where]); }
+    if (o.where) { if (!Object.hasOwn(KINDS, o.where)) throw new GameError('Invalid filter'); where.push(KINDS[o.where]); }
     if (/^\d{1,15}$/.test(find)) {
       const n = Number(find), tx = Number(this.store.get<{ ref: string }>("SELECT ref FROM ledger WHERE id = ? AND reason IN ('stake', 'payout', 'refund')", n)?.ref ?? 0);
       where.push('(b.id IN (?, ?) OR b.round = ?)'); args.push(n, tx, n);

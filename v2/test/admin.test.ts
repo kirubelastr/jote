@@ -299,15 +299,15 @@ test('tickets: scanned, paid exactly once, and false or losing ones never', asyn
 
 test('money report: every day adds up to the coin, also at midnight, with the demo player kept apart', async () => {
   const { Money } = await import('../src/money.ts'), path = join(dir, 'money.db'), s = openStore(path), DAY = 86_400_000, clock = 180;
-  const player = s.session(s.newGuest('Old', '00'))!, demo = Number(s.run("INSERT INTO accounts(kind,name) VALUES('demo','Demo')").lastInsertRowid), desk = Number(s.run("INSERT INTO accounts(kind,name) VALUES('desk','Player 1')").lastInsertRowid);
+  const player = s.session(s.newGuest('Old', '00'))!, trial = s.session(s.newGuest('Guest', '00', 'trial'))!, demo = Number(s.run("INSERT INTO accounts(kind,name) VALUES('demo','Demo')").lastInsertRowid), desk = Number(s.run("INSERT INTO accounts(kind,name) VALUES('desk','Player 1')").lastInsertRowid);
   s.tx(() => { for (const id of [player, demo, desk]) s.move(1, id, 100_000, 'gift', String(id)); });
   const money = new Money(s, clock), midnight = money.start(Date.now()), expect = new Map<string, any>(); let n = 0;
-  for (const at of [midnight, midnight - 1, midnight - DAY, midnight - DAY - 1, midnight - 3 * DAY + 5, midnight - 40 * DAY]) for (const [who, stake, payout] of [[player, 100, 0], [player, 50, 125], [demo, 10, 100], [desk, 400, 40]]) {
+  for (const at of [midnight, midnight - 1, midnight - DAY, midnight - DAY - 1, midnight - 3 * DAY + 5, midnight - 40 * DAY]) for (const [who, stake, payout] of [[player, 100, 0], [player, 50, 125], [demo, 10, 100], [trial, 20, 0], [desk, 400, 40]]) {
     const round = Number(s.run("INSERT INTO rounds(code,server_seed,client_seed,result,created) VALUES('AAAAA','','','{}',?)", at).lastInsertRowid);
     const id = Number(s.run("INSERT INTO bets(account,request,code,round,seat,stake,payout,status,created) VALUES(?,?,'AAAAA',?,1,?,?,'done',?)", who, String(++n), round, stake, payout, at - 30_000).lastInsertRowid);
     s.tx(() => { s.move(who, 2, stake, 'stake', String(id)); if (payout) s.move(2, who, payout, 'payout', String(id)); });
-    const day = money.name(at), d = expect.get(day) ?? { spins: 0, bets: 0, staked: 0, paid: 0, deskStaked: 0, deskPaid: 0, demoStaked: 0, demoPaid: 0 }; expect.set(day, d); d.spins++;
-    if (who === demo) { d.demoStaked += stake; d.demoPaid += payout; } else { d.bets++; d.staked += stake; d.paid += payout; if (who === desk) { d.deskStaked += stake; d.deskPaid += payout; } }
+    const day = money.name(at), d = expect.get(day) ?? { spins: 0, bets: 0, staked: 0, paid: 0, deskStaked: 0, deskPaid: 0, demoStaked: 0, demoPaid: 0 }; expect.set(day, d); if (who !== demo && who !== trial) d.spins++;
+    if (who === demo || who === trial) { d.demoStaked += stake; d.demoPaid += payout; } else { d.bets++; d.staked += stake; d.paid += payout; if (who === desk) { d.deskStaked += stake; d.deskPaid += payout; } }
   }
   const first = money.name(midnight - 40 * DAY), today = money.name(Date.now());
   for (let again = 0; again < 2; again++) {
@@ -338,6 +338,14 @@ test('checking every coin finds a change, locks betting, and opens it again once
   assert.equal((await admin('check', { body: {}, cookie })).body.problems, 0);
   assert.equal((await bet(p.t)).status, 200);
   assert.equal(app.store.meta('ledger_problem'), '');
+});
+
+test('Cloudflare gets the same settings from the top folder as from v2', () => {
+  const read = (...path: string[]) => JSON.parse(readFileSync(join(import.meta.dirname, '..', ...path), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+  const top = read('..', 'wrangler.jsonc'), here = read('wrangler.jsonc');
+  assert.deepEqual([top.main, top.assets.directory], ['v2/' + here.main, 'v2/' + here.assets.directory]);
+  for (const c of [top, here]) { delete c.main; delete c.assets.directory; delete c.$schema; }
+  assert.deepEqual(top, here);
 });
 
 test('the headers Cloudflare sends with files match the ones here', () => {

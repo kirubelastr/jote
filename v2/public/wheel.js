@@ -33,14 +33,14 @@ const NAMES = ['Player wheel', 'Order wheel', 'Jote wheel'], SMALL = .7, CORNER 
 
 export class Wheels {
   constructor(canvas, onTick) {
-    this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.onTick = onTick; this.hub = ''; this.bits = []; this.active = 2; this.mode = 'idle'; this.loose = false; this.ticked = 0; this.card = null;
+    this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.onTick = onTick; this.hub = ''; this.active = 2; this.mode = 'idle'; this.loose = false; this.ticked = 0; this.card = null;
     this.list = NAMES.map(name => ({ name, slices: [], angle: 0, lit: -1, turning: false, flap: 0, pop: 0, under: 0, speed: 0 }));
     new ResizeObserver(() => this.resize()).observe(canvas);
     let last = performance.now();
     const loop = now => {
       const dt = Math.min(50, now - last) / 1000; last = now;
       for (const w of this.list) if (w.lit < 0 && !w.turning && !calm.matches) w.angle += dt * .12;
-      if (this.moving || this.card || this.bits.length || this.list.some(w => w.turning || w.lit < 0) || now - this.drawn > 60) this.draw(dt);
+      if (this.moving || this.card || this.list.some(w => w.turning || w.lit < 0) || now - this.drawn > 60) this.draw(dt);
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
@@ -167,7 +167,6 @@ export class Wheels {
       ctx.shadowColor = 'transparent';
     }
     if (this.card) this.drawCard(now);
-    for (const b of this.bits) { ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.r); ctx.fillStyle = b.c; ctx.fillRect(-b.s / 2, -b.s / 3, b.s, b.s * .6); ctx.restore(); }
   }
   drawWheel(q, index, now, dt) {
     const { ctx, outer, R } = this, moved = q.angle - q.before;
@@ -286,13 +285,8 @@ export class Wheels {
     w.turning = false; w.lit = at;
     await this.frames(quick ? 1 : 380, t => { w.pop = calm.matches || t >= 1 ? 0 : t; });
   }
-  async celebrate(big) {
+  celebrate() {
     this.mode = 'win';
     setTimeout(() => { if (this.mode === 'win') this.mode = 'idle'; }, 3000);
-    if (calm.matches || !big) return;
-    const colours = [GOLD, '#fff', '#ff2436', '#21a84a', '#2f7bff'];
-    this.bits = Array.from({ length: 110 }, (_, i) => ({ x: this.w / 2, y: this.h / 2, vx: (Math.random() - .5) * 10, vy: -Math.random() * 10 - 2, r: Math.random() * TAU, s: 6 + Math.random() * 6, c: colours[i % colours.length] }));
-    let before = 0;
-    await this.frames(1700, t => { for (const b of this.bits) { const k = Math.min(3, (t - before) * 1700 / 16.7); b.x += b.vx * k; b.y += b.vy * k; b.vy += .28 * k; b.r += .15 * k; } before = t; if (t === 1) this.bits = []; });
   }
 }

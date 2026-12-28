@@ -88,25 +88,30 @@ test('finding players: open tables are shared, the one with a waiting bet first;
   assert.equal(joined[3], at.code, 'a full table is skipped');
 });
 
-test('demo player: joins only when asked, bets by itself, never sways the result, and leaves for a real player', async () => {
-  const a = await seated();
-  await place(a.t, { request: 'r'.repeat(20) });
-  const t = (await call('demo', {}, a.t)).body.table;
-  assert.deepEqual([t.seats[1].name, t.seats[1].ready], ['Demo', true]);
-  assert.ok(t.spinsIn > 0 && t.spinsIn <= 5000);
-  assert.equal((await call('demo', {}, a.t)).status, 409);
+test('demo: opens with a demo player that bets by itself and never sways the result', async () => {
+  const t = (await call('guest', { demo: true })).body.token as string;
+  const { table } = (await call('sit', { find: true }, t)).body;
+  assert.deepEqual([table.open, table.seats.map((s: any) => s?.name ?? null)], [false, ['Guest', 'Demo', null, null]]);
+  const bet = (await place(t, { request: 'r'.repeat(20) })).body.table;
+  assert.ok(bet.seats[1].ready && bet.spinsIn > 0 && bet.spinsIn <= 5000);
   app.games.tick(Date.now() + 6000); await app.games.draws();
-  const last = (await call('me', undefined, a.t)).body.table.last;
+  const { last } = (await call('me', undefined, t)).body.table;
   assert.equal(last.bets.length, 2);
-  assert.equal(last.clientSeed.split('+')[0], 'r'.repeat(20));
-  assert.equal(last.clientSeed.split('+').length, 2, 'only the real player and the public draw');
-  assert.ok((await place(a.t)).body.table.seats[1].ready, 'it bets again by itself');
-  const b = await seated(a.table.code);
-  app.games.tick(Date.now() + 6000); await app.games.draws();
-  const seats = (await call('me', undefined, a.t)).body.table.seats;
-  assert.deepEqual(seats.map((s: any) => s?.name ?? null), ['Abebe', null, 'Abebe', null]);
-  assert.equal((await call('demo', {}, b.t)).status, 409);
+  assert.deepEqual([last.clientSeed.split('+')[0], last.clientSeed.split('+').length], ['r'.repeat(20), 2], 'only the real player and the public draw');
+  assert.equal((await call('sit', { code: table.code, seat: 4 }, t)).body.table.seats.filter(Boolean).length, 2, 'can change seat');
+  const next = (await call('sit', {}, t)).body.table;
+  assert.notEqual(next.code, table.code); assert.equal(next.seats.filter(Boolean).length, 2);
+  assert.equal(app.store.get('SELECT 1 FROM seats WHERE code = ?', table.code), undefined, 'the old demo player went home');
   assert.deepEqual(app.store.audit(), []);
+});
+
+test('demo coins and online coins never meet at one table', async () => {
+  const t = (await call('guest', { demo: true })).body.token as string, demo = (await call('sit', {}, t)).body.table, online = await seated();
+  assert.equal((await call('sit', { code: online.table.code }, t)).status, 409);
+  assert.equal((await call('sit', { code: demo.code }, online.t)).status, 404);
+  await place(online.t);
+  assert.notEqual((await call('sit', { find: true }, t)).body.table.code, online.table.code);
+  assert.equal((await call('demo', {}, online.t)).status, 404, 'nobody can bring a demo player to an online table');
 });
 
 test('someone who closed the page does not keep a waiting player stuck', async () => {
@@ -118,7 +123,6 @@ test('someone who closed the page does not keep a waiting player stuck', async (
   app.games.tick();
   const { seats } = (await call('me', undefined, a.t)).body.table;
   assert.ok(seats[0].ready && !seats[1]);
-  assert.equal((await call('demo', {}, a.t)).status, 200);
 });
 
 test('a waiting bet goes back when its table is closed for being idle', async () => {

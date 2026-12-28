@@ -32,7 +32,7 @@ export function createApp(cfg: AppConfig) {
   const desk = new Desk(store, games);
   if (problems.length) log.error('LEDGER PROBLEM - betting is locked', problems.slice(0, 5).join('; '));
   const apiHeaders = { ...API_HEADERS, 'X-Build': cfg.build };
-  const byIp = new Limiter(40, 120), byAccount = new Limiter(8, 20), guests = new Limiter(1 / 30, 10);
+  const byIp = new Limiter(40, 120), byAccount = new Limiter(8, 20), guests = new Limiter(1 / 30, 10), demos = new Limiter(1 / 15, 20);
   const reports = new Limiter(1 / 30, 5);
   const visitorKey = randomBytes(16), visitor = (ip: string) => createHmac('sha256', visitorKey).update(ip).digest('hex').slice(0, 10);
   const seen = new Map<number, number>();
@@ -53,8 +53,9 @@ export function createApp(cfg: AppConfig) {
       return games.checkReceipt(text(path.slice(13), /^\d{1,15}-[0-9a-f]{16}$/));
     if (c.method === 'GET' && path.startsWith('/api/watch/')) return games.watch(path.slice(11));
     if (route === 'POST /api/guest') {
-      limit(guests, c.ip);
-      return { token: store.newGuest(text(b.name, NAME), text(b.look, LOOK)) };
+      const demo = b.demo === true;
+      limit(demo ? demos : guests, c.ip);
+      return { token: demo ? store.newGuest('Guest', '00', 'trial') : store.newGuest(text(b.name, NAME), text(b.look, LOOK)) };
     }
 
     const id = c.token && /^[\w-]{43}$/.test(c.token) && store.session(c.token);
@@ -75,7 +76,6 @@ export function createApp(cfg: AppConfig) {
       case '/api/sit': return games.sit(id, b.code == null ? null : text(b.code, /^[A-Z0-9]{5}$/), b.seat == null ? null : int(b.seat, 1, 4), b.find === true);
       case '/api/stake': return games.setStake(id, int(b.stake, 1, 1e6));
       case '/api/bet': return games.bet(id, int(b.stake, 1, 1e6), text(b.request, REQUEST_ID));
-      case '/api/demo': return games.addDemo(id);
       case '/api/cancel': return games.cancel(id);
       case '/api/refill': return games.refill(id);
       case '/api/profile': return games.profile(id, text(b.name, NAME), text(b.look, LOOK));

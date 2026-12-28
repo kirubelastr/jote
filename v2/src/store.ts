@@ -133,9 +133,9 @@ export class Store {
 
   account(id: number) { return this.get<Account>('SELECT * FROM accounts WHERE id = ?', id)!; }
 
-  newGuest(name: string, look: string): string {
+  newGuest(name: string, look: string, kind: 'guest' | 'trial' = 'guest'): string {
     return this.tx(() => {
-      const id = Number(this.run("INSERT INTO accounts(kind,name,look,created) VALUES('guest',?,?,?)", name, look, Date.now()).lastInsertRowid);
+      const id = Number(this.run("INSERT INTO accounts(kind,name,look,created) VALUES(?,?,?,?)", kind, name, look, Date.now()).lastInsertRowid);
       this.move(MINT, id, 1000, 'welcome', String(id));
       const token = randomBytes(32).toString('base64url');
       this.run('INSERT INTO sessions VALUES(?,?,?)', sha256(token), id, Date.now() + 90 * 86_400_000);

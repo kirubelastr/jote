@@ -1,11 +1,13 @@
 import { GameError, type Store } from './store.ts';
 
+/** The demo player and the people who try the demo. */
+const DEMO = "a.kind IN ('demo', 'trial')";
 const DAY = 86_400_000, LONGEST = 366;
 const NOTHING = { spins: 0, players: 0, bets: 0, staked: 0, paid: 0, deskStaked: 0, deskPaid: 0, demoStaked: 0, demoPaid: 0 };
 export type Day = typeof NOTHING & { day: string };
 
 /** Coins per day, counted at the moment of the spin, so a bet and its prize are always on the same day.
- * The demo player's pretend coins are kept apart and never counted as house gains. */
+ * Everything in the demo is kept apart and never counted as house gains. */
 export class Money {
   private store: Store;
   private offset: number;
@@ -35,11 +37,11 @@ export class Money {
   }
   days(from: number, to: number) {
     return this.collect<Day>(from, to, this.done, (a, b) => new Map(this.store.all<Day>(
-      `SELECT date((r.created + ${this.offset}) / 1000, 'unixepoch') day, count(DISTINCT r.id) spins,
-        count(DISTINCT CASE WHEN a.kind = 'guest' THEN a.id END) players, sum(a.kind <> 'demo') bets,
-        sum(CASE WHEN a.kind <> 'demo' THEN b.stake ELSE 0 END) staked, sum(CASE WHEN a.kind <> 'demo' THEN b.payout ELSE 0 END) paid,
+      `SELECT date((r.created + ${this.offset}) / 1000, 'unixepoch') day, count(DISTINCT CASE WHEN NOT ${DEMO} THEN r.id END) spins,
+        count(DISTINCT CASE WHEN a.kind = 'guest' THEN a.id END) players, sum(NOT ${DEMO}) bets,
+        sum(CASE WHEN ${DEMO} THEN 0 ELSE b.stake END) staked, sum(CASE WHEN ${DEMO} THEN 0 ELSE b.payout END) paid,
         sum(CASE WHEN a.kind = 'desk' THEN b.stake ELSE 0 END) deskStaked, sum(CASE WHEN a.kind = 'desk' THEN b.payout ELSE 0 END) deskPaid,
-        sum(CASE WHEN a.kind = 'demo' THEN b.stake ELSE 0 END) demoStaked, sum(CASE WHEN a.kind = 'demo' THEN b.payout ELSE 0 END) demoPaid
+        sum(CASE WHEN ${DEMO} THEN b.stake ELSE 0 END) demoStaked, sum(CASE WHEN ${DEMO} THEN b.payout ELSE 0 END) demoPaid
       FROM rounds r JOIN bets b ON b.round = r.id JOIN accounts a ON a.id = b.account WHERE r.created >= ? AND r.created < ? GROUP BY day`, a, b).map(d => [d.day, d])),
     day => ({ day, ...NOTHING }));
   }

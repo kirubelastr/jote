@@ -111,7 +111,7 @@ export function createAdmin(x: { store: Store; games: Games; desk: Desk; log: Lo
     return store.all(`SELECT ${PLAYER} FROM accounts WHERE kind = 'guest' AND id < ? AND instr(lower(name), lower(?)) > 0 ORDER BY id DESC LIMIT 50`, page(q), find);
   }
   function player(id: number) {
-    const a = store.get<Account>(`SELECT ${PLAYER} FROM accounts WHERE kind IN ('guest', 'demo') AND id = ?`, id);
+    const a = store.get<Account>(`SELECT ${PLAYER} FROM accounts WHERE kind IN ('guest', 'demo', 'trial') AND id = ?`, id);
     if (!a) throw new GameError('No such player', 404);
     const sums = store.get("SELECT count(*) bets, coalesce(sum(stake), 0) staked, coalesce(sum(payout), 0) paid FROM bets WHERE account = ? AND status = 'done'", id)!;
     return { ...a, ...sums, recent: store.all("SELECT id, round, code, seat, stake, mult, payout, created FROM bets WHERE account = ? AND status = 'done' ORDER BY id DESC LIMIT 20", id) };
@@ -281,7 +281,7 @@ export function createAdmin(x: { store: Store; games: Games; desk: Desk; log: Lo
     } else if (route === 'POST /api/block') {
       const id = int(b.id, 1, Number.MAX_SAFE_INTEGER), reason = text(b.reason ?? '', /^[^\p{Cc}]{0,120}$/u);
       store.tx(() => {
-        if (Number(store.run("UPDATE accounts SET blocked = ? WHERE id = ? AND kind = 'guest'", on ? 1 : 0, id).changes) !== 1) throw new GameError('No such player', 404);
+        if (Number(store.run("UPDATE accounts SET blocked = ? WHERE id = ? AND kind IN ('guest', 'trial')", on ? 1 : 0, id).changes) !== 1) throw new GameError('No such player', 404);
         store.adminDid(me.name, on ? 'blocked player' : 'unblocked player', `${id}${reason ? ': ' + reason : ''}`);
       });
     } else throw new GameError('Not found', 404);

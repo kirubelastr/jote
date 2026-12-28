@@ -75,7 +75,7 @@ sequenceDiagram
   G->>P: Shows the result and the secret, so anyone can check it
 ```
 
-1. Online, a spin needs two players who bet, or an admin who starts it. Alone, you can add a demo player. The house plays every empty seat.
+1. Online, a spin needs two players who bet, or an admin who starts it. The house plays every empty seat. The game opens in the demo, where nothing has to be typed and a demo player joins you. The switch at the top right changes to online play.
 2. Three wheels show the result: **who** gets paid, in **what order**, and **how much**.
 3. The wheels give back 93.75% of all bets over many spins. The house keeps 6.25%. Single days go up and down.
 

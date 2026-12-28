@@ -80,10 +80,13 @@ export class Games {
   sit(id: number, code: string | null, seat: number | null, find = false) {
     return this.store.tx(() => {
       this.mustBeFree(id);
-      const s = this.store;
+      const s = this.store, mine = this.seatOf(id), trial = s.account(id).kind === 'trial';
+      // Demo coins and online coins never meet at one table.
+      if (trial) { find = false; if (code && code !== mine?.code) throw new GameError('Switch to Online to play with others', 409); }
+      else if (code && this.seats(code).some(x => x.kind === 'trial')) throw new GameError('No table has that code', 404);
       if (code && (code === this.desk || !this.table(code))) throw new GameError('No table has that code', 404);
       if (!code && find) {
-        const now = this.seatOf(id)?.code;
+        const now = mine?.code;
         code = this.findTable(id) ?? (now && this.table(now)!.open ? now : null);
       }
       if (!code) {
@@ -91,7 +94,6 @@ export class Games {
         s.run('INSERT INTO tables(code,stake,server_seed,active,open) VALUES(?,?,?,?,?)', code, STAKES[0], newSeed(), Date.now(), find ? 1 : 0);
       }
       const taken = this.seats(code).filter(x => x.account !== id).map(x => x.seat);
-      const mine = this.seatOf(id);
       const free = [1, 2, 3, 4].filter(n => !taken.includes(n));
       if (!free.length) throw new GameError('This table is full', 409);
       if (seat && !free.includes(seat)) throw new GameError('That seat is taken', 409);
@@ -100,6 +102,7 @@ export class Games {
       s.run('INSERT INTO seats(code,seat,account) VALUES(?,?,?)', code, next, id);
       s.run('UPDATE tables SET active = ? WHERE code = ?', Date.now(), code);
       for (const c of new Set([code, mine?.code ?? code])) this.sendDemoHome(c);
+      if (trial) this.seatDemo(code, next);
       return this.view(id);
     });
   }
@@ -147,20 +150,13 @@ export class Games {
       return this.view(id);
   }
 
-  /** A pretend player for someone who is alone. It bets coins from the mint whenever that player bets. */
-  addDemo(id: number) {
-    return this.store.tx(() => {
-      const s = this.store, at = this.seatOf(id);
-      if (!at) throw new GameError('Join a table first', 409);
-      const t = this.table(at.code)!;
-      if (t.draw) throw new GameError('Wait for this spin to finish', 409);
-      if (this.seats(t.code).length > 1) throw new GameError('Another player is already here', 409);
-      const demo = s.get<{ id: number }>("SELECT id FROM accounts WHERE kind = 'demo' AND id NOT IN (SELECT account FROM seats) LIMIT 1")?.id
-        ?? Number(s.run("INSERT INTO accounts(kind,name,created) VALUES('demo','Demo',?)", Date.now()).lastInsertRowid);
-      s.run('INSERT INTO seats(code,seat,account) VALUES(?,?,?)', t.code, at.seat % 4 + 1, demo);
-      if (this.openBets(t.code).length) this.demoBet(demo, t.stake);
-      return this.view(id);
-    });
+  /** A pretend player for someone who tries the demo. It bets coins from the mint whenever they bet. Call inside tx(). */
+  private seatDemo(code: string, seat: number) {
+    const s = this.store;
+    if (this.seats(code).length > 1) return;
+    const demo = s.get<{ id: number }>("SELECT id FROM accounts WHERE kind = 'demo' AND id NOT IN (SELECT account FROM seats) LIMIT 1")?.id
+      ?? Number(s.run("INSERT INTO accounts(kind,name,created) VALUES('demo','Demo',?)", Date.now()).lastInsertRowid);
+    s.run('INSERT INTO seats(code,seat,account) VALUES(?,?,?)', code, seat % 4 + 1, demo);
   }
   private demoBet(demo: number, stake: number) {
     const has = this.store.account(demo).balance, request = randomUUID();

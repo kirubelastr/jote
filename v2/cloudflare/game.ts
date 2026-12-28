@@ -7,7 +7,6 @@ import { type Arg, type Db, Store } from '../src/store.ts';
 import { Tracker } from '../src/tracker.ts';
 import { answer, readCall, refuse } from './web.ts';
 
-/** SQLite inside the Durable Object. */
 class CloudDb implements Db {
   private storage: DurableObjectStorage;
   constructor(storage: DurableObjectStorage) { this.storage = storage; }

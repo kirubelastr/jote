@@ -1,7 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { type Arg, type Db, Store } from './store.ts';
 
-/** SQLite in a file on this computer. */
 export class NodeDb implements Db {
   readonly raw: DatabaseSync;
   private statements = new Map<string, ReturnType<DatabaseSync['prepare']>>();

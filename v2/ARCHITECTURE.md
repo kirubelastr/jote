@@ -66,7 +66,7 @@ Every slice on a wheel is the same size and equally likely. Similar prizes are s
 
 1. The table shows the fingerprint of the next secret.
 2. Players bet. Coins move to the house at once.
-3. One bet alone waits for a second player and can be cancelled; an admin can also start that table. A player who is alone can add a demo player: it bets coins from the mint, its random id is not used in the result, and it leaves when a second real player sits down. Once two players have bet, betting closes 15 seconds after everyone seated has bet, at once when all four seats have bet, and 75 seconds later at most. The next public draw is chosen by number, 1 to 4 seconds ahead. The wheel turns while it waits. If the network is known to be down, it spins at once.
+3. One bet alone waits for a second player and can be cancelled; an admin can also start that table. The demo has its own closed tables: a person who tries it plays with a demo player that bets coins from the mint, and whose random id is not used in the result. Demo and online players can never sit at one table. Once two players have bet, betting closes 15 seconds after everyone seated has bet, at once when all four seats have bet, and 75 seconds later at most. The next public draw is chosen by number, 1 to 4 seconds ahead. The wheel turns while it waits. If the network is known to be down, it spins at once.
 4. The result comes from the secret, the players' random ids and the public draw if there is one, mixed together. Payouts are saved in the same transaction.
 5. Phones show the result and reveal the secret. "Check the last spin" repeats the maths and reads the public draw straight from drand.
 
@@ -85,7 +85,7 @@ It never shares an address with the game. On a computer it only answers on that 
 - **Roles:** viewers look, cashiers also run the control desk, pay tickets and start waiting online tables, owners also pause betting and block players.
 - **No one person in control:** once two owners have signed in, making, changing or removing an owner needs both. A password made by someone else works only until its user chooses their own. Until there is a second owner, the first one controls all admins.
 - **Tickets:** a barcode scanner types the code. A ticket shows as won, lost, not spun, cancelled, already paid or not real. Paying writes who, when and how much, and that line can never be changed.
-- **Money:** any day or range up to a year: bet, paid out, house gain, online and desk apart, tickets paid and still to pay. A bet counts on the day of its spin. Every amount is compared with the ledger. The demo player's coins are shown but not counted. The house balance does include them.
+- **Money:** any day or range up to a year: bet, paid out, house gain, online and desk apart, tickets paid and still to pay. A bet counts on the day of its spin. Every amount is compared with the ledger. Everything in the demo is shown apart and not counted. The house balance does include it.
 - **No power over results:** there is no way to choose a result or change a player's balance. Control desk players are topped up to exactly their bet from the mint and emptied before the next one, all in the ledger.
 - **Sign-in:** passwords are stored as scrypt hashes, five tries then a wait, sessions end after 8 hours or 30 minutes without use. Requests from other websites or host names are refused.
 - **Record:** every sign-in and action goes to an append-only table.

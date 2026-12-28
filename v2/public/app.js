@@ -1,3 +1,4 @@
+import { confetti } from './confetti.js';
 import { publicDraw, recompute } from './verify.js';
 import { Wheels, times, wheels } from './wheel.js';
 
@@ -10,7 +11,9 @@ const memory = {
 };
 const watching = new URLSearchParams(location.search).get('watch');
 if (watching) document.body.classList.add('watch');
-const ready = () => watching ? 'Waiting for bets' : 'Tap a player seat, then bet';
+const invite = new URLSearchParams(location.search).get('table')?.toUpperCase();
+const demo = !watching && !invite && memory.get('mode') !== 'online', KEY = demo ? 'demoToken' : 'token';
+const ready = () => watching ? 'Waiting for bets' : demo ? 'This is the demo. Press Bet to try it' : 'Tap a player seat, then bet';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const motion = (e, frames, options) => calm.matches ? null : e.animate(frames, options);
 const middle = e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
@@ -52,7 +55,7 @@ function coins(to) {
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 let build, stale = false;
-let token = memory.get('token'), odds, state, shownRound = null, spinning = false, busy = false, shown = null, hint = '', betAt = 0;
+let token = memory.get(KEY), odds, state, shownRound = null, spinning = false, busy = false, shown = null, hint = '', betAt = 0;
 let soundOn = memory.get('sound') !== 'off', audio;
 
 const sounds = {
@@ -68,7 +71,21 @@ function beep(freq, ms, volume = .05, delay = 0) {
   o.type = 'triangle'; o.frequency.value = freq; g.gain.setValueAtTime(volume, t); g.gain.exponentialRampToValueAtTime(.0001, t + ms / 1000);
   o.connect(g).connect(audio.destination); o.start(t); o.stop(t + ms / 1000);
 }
-addEventListener('pointerdown', () => { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); });
+let cheer, cheering;
+async function loadCheer() { try { cheer = await audio.decodeAudioData(await (await fetch('/cheer.mp3')).arrayBuffer()); } catch { /* the tones still play */ } }
+addEventListener('pointerdown', () => { if (!audio) { audio = new (window.AudioContext || window.webkitAudioContext)(); loadCheer(); } audio.resume(); });
+function hush() { try { cheering?.stop(); } catch { /* already over */ } cheering = null; }
+function applause(seconds, volume) {
+  hush();
+  if (!soundOn || !audio || !cheer) return;
+  const s = audio.createBufferSource(), g = audio.createGain(), t = audio.currentTime, end = Math.min(seconds, cheer.duration);
+  s.buffer = cheer; g.gain.setValueAtTime(volume, t); g.gain.setValueAtTime(volume, t + end - 1); g.gain.linearRampToValueAtTime(0, t + end);
+  s.connect(g).connect(audio.destination); s.start(t); s.stop(t + end); cheering = s;
+}
+function celebrate(big) {
+  wheel.celebrate(); applause(big ? 9 : 4, big ? .8 : .5);
+  if (!calm.matches && !document.hidden) confetti(big ? 260 : 110, big ? 4500 : 3000);
+}
 const wheel = new Wheels($('wheel'), () => beep(900, 30, .035));
 
 class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
@@ -102,7 +119,7 @@ function render() {
   if (!spinning && !watching) coins(state.balance);
   if (watching && !spinning && !t.draw && $('message').textContent !== ready() && t.seats.some(s => s?.ready)) { shown = null; say(ready()); }
   const people = t.seats.filter(Boolean).length;
-  $('count').textContent = people === 1 ? (watching ? '1 player and the house' : 'Needs 1 more player') : people === 4 ? '4 players' : `${people} players and the house`;
+  $('count').textContent = demo ? 'You, a demo player and the house' : people === 1 ? (watching ? '1 player and the house' : 'Needs 1 more player') : people === 4 ? '4 players' : `${people} players and the house`;
   if (!watching && !spinning && !t.draw) {
     const text = $('message').textContent, next = waiting ? (t.spinsIn == null ? 'Waiting for one more player' : 'Others can still join') : t.seats.some(s => s?.ready) ? 'A player is waiting for you to bet' : '';
     if (waiting || text === ready() || text === hint) say(next || ready());
@@ -145,8 +162,7 @@ function render() {
   chipsIn(betting, t) && render();
   const poor = state.balance < odds.stakes[0], left = state.refillAt ? state.refillAt - state.now : 0;
   const b = $('bet');
-  $('demo').hidden = !!watching || spinning || !!t.draw || people > 1;
-  $('demo').disabled = busy;
+  for (const m of $('mode').children) m.disabled = spinning || !!t.draw || !!waiting;
   const alone = waiting && t.spinsIn == null && !t.draw && !spinning;
   b.disabled = alone ? busy || Date.now() - betAt < 1500 : spinning || busy || waiting || !!t.draw || (poor ? left > 0 : state.balance < t.stake);
   b.textContent = spinning || t.draw ? 'Spinning' : alone ? 'Cancel bet' : waiting ? `Starts in ${Math.ceil(t.spinsIn / 1000)}`
@@ -157,7 +173,7 @@ const say = (text, won = false) => { $('message').classList.toggle('won', won); 
 
 const SECONDS = [5, 7, 9], SHOW = [2600, 2600, 3400], PAUSE = 1200;
 async function show(round) {
-  spinning = true;
+  spinning = true; hush();
   shownRound = round.id;
   playing = round;
   const mine = round.bets.find(b => b.me);
@@ -181,13 +197,15 @@ async function show(round) {
     $('skip').hidden = true; spinning = false; shown = round.id;
   }
   if (mine) mine.payout > mine.stake ? sounds.win(mine.mult >= 28) : mine.payout ? sounds.part() : sounds.lose();
+  const best = watching ? Math.max(0, ...round.bets.map(b => b.mult)) : 0;
+  if (best > 10) celebrate(best >= 28);
   if (!mine) say(`Paid: ${round.seats.map((s, i) => `player ${s} ${times(round.mults[i])}`).join(', ')}`);
   else if (!mine.payout) say(`Not picked. You lost ${num(mine.stake)} coins`);
   else if (mine.payout < mine.stake) say(`You got ${num(mine.payout)} of your ${num(mine.stake)} coins back`);
   else if (mine.payout === mine.stake) say(`You got your ${num(mine.stake)} coins back`);
   else {
     say(`You won ${num(mine.payout - mine.stake)} coins at ${times(mine.mult)}`, true);
-    wheel.celebrate(mine.mult >= 28);
+    celebrate(mine.mult >= 28);
     for (let i = 0; i < (mine.mult >= 28 ? 16 : 8); i++) fly(el('span', 'coin'), middle($('wheel')), middle($('balance')), 700, i * 60);
   }
   render();
@@ -234,7 +252,7 @@ async function refresh() {
     await accept(next, v);
   } catch (e) { if (e.status === 401) restart(); else if (!e.status || e.status === 403) say(e.message); }
 }
-function restart() { memory.set('token', null); location.reload(); }
+function restart() { memory.set(KEY, null); location.reload(); }
 
 $('bet').onclick = () => {
   if (state.table.seats[state.table.seat - 1]?.ready) return void act('cancel', {});
@@ -262,7 +280,6 @@ $('joinForm').onsubmit = e => {
   if (!/^[A-Z0-9]{5}$/.test(code)) { $('menuError').textContent = 'A table code has 5 letters or numbers'; return; }
   move({ code });
 };
-$('demo').onclick = () => act('demo', {});
 $('find').onclick = () => move({ find: true });
 $('leave').onclick = () => move({});
 $('share').onclick = async () => {
@@ -271,7 +288,7 @@ $('share').onclick = async () => {
   catch (e) { if (e.name !== 'AbortError') $('menuError').textContent = url; }
 };
 const soundLabel = () => $('sound').textContent = `Sound: ${soundOn ? 'on' : 'off'}`;
-$('sound').onclick = () => { soundOn = !soundOn; memory.set('sound', soundOn ? 'on' : 'off'); soundLabel(); };
+$('sound').onclick = () => { soundOn = !soundOn; memory.set('sound', soundOn ? 'on' : 'off'); soundLabel(); if (!soundOn) hush(); };
 soundLabel();
 
 const when = ms => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -333,16 +350,22 @@ $('checkForm').onsubmit = async e => {
 $('print').onclick = () => print();
 
 function askName() {
-  return new Promise(done => {
-    $('welcome').oncancel = e => e.preventDefault();
-    $('welcome').querySelector('form').onsubmit = async e => {
-      e.preventDefault();
-      try { token = (await api('guest', { name: $('newName').value.trim(), look: '00' })).token; memory.set('token', token); $('welcome').close(); done(); }
-      catch (err) { $('welcomeError').textContent = err.message === 'Invalid request' ? 'Use letters and numbers for your name' : err.message; }
-    };
-    $('welcome').showModal();
-  });
+  $('welcomeError').textContent = '';
+  $('welcome').showModal();
 }
+function go(mode) { memory.set('mode', mode); if (mode === 'demo') location.replace('/'); else location.reload(); }
+$('stayDemo').onclick = () => { $('welcome').close(); if (!demo) go('demo'); };
+$('welcome').oncancel = e => { if (!demo) e.preventDefault(); };
+$('welcome').querySelector('form').onsubmit = async e => {
+  e.preventDefault();
+  try { memory.set('token', (await api('guest', { name: $('newName').value.trim(), look: '00' })).token); go('online'); }
+  catch (err) { $('welcomeError').textContent = err.message === 'Invalid request' ? 'Use letters and numbers for your name' : err.message; }
+};
+for (const b of $('mode').children) {
+  b.setAttribute('aria-pressed', (b.dataset.mode === 'demo') === demo);
+  b.onclick = () => { if ((b.dataset.mode === 'demo') === demo) return; if (demo && !memory.get('token')) askName(); else go(b.dataset.mode); };
+}
+$('others').hidden = demo;
 const remember = () => { if (state?.table && !spinning && state.table.nextHash !== remember.last) { if (remember.last && remember.code === state.table.code) memory.set('hash.' + state.table.code, remember.last); remember.last = state.table.nextHash; remember.code = state.table.code; } };
 
 let reported = 0;
@@ -353,12 +376,14 @@ addEventListener('unhandledrejection', e => report(e.reason));
 async function boot() {
   for (;;) { try { odds = await api('odds'); break; } catch (e) { say(e.message); await wait(2000); } }
   wheel.start(odds); say('');
-  if (!token && !watching) await askName();
-  const invite = new URLSearchParams(location.search).get('table')?.toUpperCase();
-  if (invite) { history.replaceState(null, '', '/'); if (/^[A-Z0-9]{5}$/.test(invite)) await act('sit', { code: invite }); }
+  if (!token && !watching) {
+    if (!demo) return askName();
+    while (!token) { try { token = (await api('guest', { demo: true })).token; memory.set(KEY, token); } catch (e) { say(e.message); await wait(5000); } }
+  }
+  if (invite) { memory.set('mode', 'online'); history.replaceState(null, '', '/'); if (/^[A-Z0-9]{5}$/.test(invite)) await act('sit', { code: invite }); }
   await refresh();
   const t = state?.table;
-  if (!watching && !invite && t?.open && !t.draw && t.seats.filter(Boolean).length === 1 && !t.seats[t.seat - 1].ready) await act('sit', { find: true });
+  if (!watching && !demo && !invite && t?.open && !t.draw && t.seats.filter(Boolean).length === 1 && !t.seats[t.seat - 1].ready) await act('sit', { find: true });
   if (!$('message').textContent) say(ready());
   for (;;) {
     if (stale && !spinning && !wheel.loose && !document.querySelector('dialog[open]')) return location.reload();

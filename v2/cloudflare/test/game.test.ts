@@ -43,8 +43,9 @@ test('two players: the alarm closes betting and pays, with nobody asking', async
 });
 
 test('demo player: joins, bets and the spin finishes', async () => {
-  const t = await guest(); await call('sit', {}, t); await bet(t);
-  assert.equal((await call('demo', {}, t)).body.table.seats[1].name, 'Demo');
+  const t = (await call('guest', { demo: true })).body.token;
+  assert.equal((await call('sit', {}, t)).body.table.seats[1].name, 'Demo');
+  await bet(t);
   assert.equal((await result(t)).table.last.bets.length, 2);
 });
 
