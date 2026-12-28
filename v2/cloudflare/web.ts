@@ -3,6 +3,7 @@ import { GameError } from '../src/store.ts';
 
 const JSON_HEADERS = { ...HEADERS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
 export const refuse = (status: number, error: string) => new Response(JSON.stringify({ error }), { status, headers: JSON_HEADERS });
+export const noPage = (request: Request, files: Fetcher) => request.method === 'GET' || request.method === 'HEAD' ? files.fetch(request) : refuse(404, 'Not found');
 
 async function readText(request: Request) {
   if (Number(request.headers.get('content-length')) > BODY_LIMIT) throw new GameError('Too large', 413);

@@ -314,6 +314,11 @@ test('receipts: a real one checks out, a forged one does not, and only mine are 
 test('attacks on the web server', async () => {
   for (const p of ['/../package.json', '/..%2f.env', '/data/game.db', '/src/odds.ts', '/ARCHITECTURE.md', '/%00'])
     assert.equal((await fetch(base + p)).status, 404, p);
+  for (const p of ['/nope', '/a/b/c', '/.env', '/.git/config', '/nope.js', '/nope?x=1', '/nope.']) {
+    const r = await fetch(base + p), html = await r.text();
+    assert.deepEqual([r.status, r.headers.get('content-type'), /Page not found/.test(html), r.headers.has('content-security-policy')], [404, 'text/html; charset=utf-8', true, true], p);
+  }
+  assert.equal((await fetch(base + '/nope', { method: 'POST' })).headers.get('content-type'), 'application/json');
   assert.equal((await fetch(base + '/api/guest', { method: 'POST', body: '{}' })).status, 415);
   const json = { 'Content-Type': 'application/json' };
   for (const body of ['{', '[]', 'null', '{"__proto__":{"name":"x"}}']) assert.equal((await fetch(base + '/api/guest', { method: 'POST', body, headers: json })).status, 400);

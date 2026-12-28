@@ -9,6 +9,11 @@ test('files come with the strict headers, and the game address has no admin or s
   assert.match(await page.text(), /<title>Jote/);
   for (const [k, v] of Object.entries(HEADERS)) assert.equal(page.headers.get(k), v, k);
   for (const p of ['/admin.js', '/src/store.ts', '/cloudflare/game.ts', '/wrangler.jsonc', '/_headers', '/admin', '/admin/', '/.dev.vars']) assert.equal((await fetch(GAME + p)).status, 404, p);
+  for (const [site, name] of [[GAME, 'Go to the game'], [ADMIN, 'Go to the admin site']]) for (const p of ['/nope', '/a/b/c', '/.env', '/.git/config', '/nope.js', '/nope?x=1', '/nope.'])
+    for (const mode of ['navigate', 'cors']) {
+      const r = await fetch(site + p, { headers: { 'Sec-Fetch-Mode': mode } }), html = await r.text();
+      assert.deepEqual([r.status, html.includes(name), r.headers.has('content-security-policy')], [404, true, true], `${site}${p} ${mode}`);
+    }
   for (const p of ['overview', 'waiting', 'admins']) assert.equal((await call(p)).status, 401, p);
   assert.match(await (await fetch(ADMIN + '/')).text(), /<title>Jote admin/);
 });

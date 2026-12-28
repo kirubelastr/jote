@@ -5,7 +5,7 @@ import { drand } from '../src/beacon.ts';
 import type { Answer, Call } from '../src/http.ts';
 import { type Arg, type Db, Store } from '../src/store.ts';
 import { Tracker } from '../src/tracker.ts';
-import { answer, readCall, refuse } from './web.ts';
+import { answer, noPage, readCall, refuse } from './web.ts';
 
 class CloudDb implements Db {
   private storage: DurableObjectStorage;
@@ -96,7 +96,8 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname, ip = request.headers.get('cf-connecting-ip') ?? 'local';
     if (path === '/healthz') { const ok = await env.JOTE.getByName('main').healthy(); return Response.json({ ok }, { status: ok ? 200 : 503 }); }
-    if (!path.startsWith('/api/')) return refuse(404, 'Not found');
+    // No such file: this answers with 404.html. Browsers opening a wrong address get it without starting the Worker.
+    if (!path.startsWith('/api/')) return noPage(request, env.ASSETS);
     if (!(await env.FLOOD.limit({ key: ip })).success) return refuse(429, 'Too fast. Wait a moment');
     return answer(() => readCall(request, ip), call => env.JOTE.getByName('main').game(call));
   },

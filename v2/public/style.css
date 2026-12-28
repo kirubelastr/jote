@@ -120,3 +120,6 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 10px
   body > :not(#receipt), .noprint { display: none !important; }
   html, dialog { background: #fff; } dialog { border: 0; box-shadow: none; position: static; width: 80mm; padding: 0; } dialog::backdrop { display: none; }
 }
+#lost { justify-content: center; align-items: center; text-align: center; padding-block: 24px; } #lost img { filter: drop-shadow(0 8px 16px rgb(90 10 0 / .5)); } #lost p { margin: 8px 0 26px; text-wrap: balance; font-size: 18px; color: #fff; text-shadow: 0 1px 3px #7a1500, 0 0 8px #7a1500; }
+#lost .code { margin: 8px 0 6px; font-size: 92px; line-height: 1; font-weight: 900; text-shadow: 0 3px 0 var(--red), 0 0 22px #a01000; }
+#lost a { display: grid; place-items: center; width: min(320px, 100%); min-height: 58px; border-radius: 16px; background: var(--metal); color: var(--ink); font-size: 20px; font-weight: 800; text-decoration: none; box-shadow: inset 0 1px 0 #fffbe0, 0 4px 0 #9a5c00, 0 10px 20px rgb(0 0 0 / .5); }

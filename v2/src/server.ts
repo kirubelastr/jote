@@ -31,8 +31,9 @@ function loadFiles(root: string): Files {
   return files;
 }
 function sendFile(files: Files, path: string, req: http.IncomingMessage, res: http.ServerResponse, headers: object) {
-  const file = files.get(path);
-  if (!file || (req.method !== 'GET' && req.method !== 'HEAD')) throw new GameError('Not found', 404);
+  const read = req.method === 'GET' || req.method === 'HEAD', file = files.get(path), lost = files.get('/404.html');
+  if (!file && lost && read) return void res.writeHead(404, { ...headers, 'Content-Type': lost.type, 'Cache-Control': 'no-store' }).end(req.method === 'HEAD' ? undefined : lost.body);
+  if (!file || !read) throw new GameError('Not found', 404);
   const h = { ...headers, 'Content-Type': file.type, ETag: file.etag, 'Cache-Control': 'no-cache' };
   if (req.headers['if-none-match'] === file.etag) res.writeHead(304, h).end();
   else res.writeHead(200, h).end(req.method === 'HEAD' ? undefined : file.body);
