@@ -1,4 +1,4 @@
-// Repeats the server's calculation in the browser. Must match src/fair.ts.
+// Repeats the server's calculation in the browser. Must match src/fair.ts and src/odds.ts.
 const enc = new TextEncoder();
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 
@@ -8,6 +8,8 @@ export function permutations(a) {
   a.forEach((x, i) => { for (const r of permutations([...a.slice(0, i), ...a.slice(i + 1)])) out.set([x, ...r].join(), [x, ...r]); });
   return [...out.values()];
 }
+export const ordersFor = seats => seats.length < 4 ? permutations(seats) : [seats, [...seats].reverse()].flatMap(a => a.map((_, i) => [...a.slice(i), ...a.slice(0, i)]));
+export const patternsFor = (odds, seats) => seats === 2 ? odds.pairs : seats === 3 ? odds.triples : odds.quads;
 export async function recompute(serverSeed, clientSeed, odds) {
   const hash = hex(await crypto.subtle.digest('SHA-256', enc.encode(serverSeed)));
   const key = await crypto.subtle.importKey('raw', enc.encode(serverSeed), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -19,9 +21,9 @@ export async function recompute(serverSeed, clientSeed, odds) {
       if (n < limit) return n % max;
     }
   };
-  const orders = permutations(odds.groups[await next(odds.groups.length)]);
+  const orders = ordersFor(odds.groups[await next(odds.groups.length)]);
   const seats = orders[await next(orders.length)];
-  const patterns = seats.length === 2 ? odds.pairs : odds.triples;
+  const patterns = patternsFor(odds, seats.length);
   return { hash, seats, mults: patterns[await next(patterns.length)] };
 }
 

@@ -60,7 +60,7 @@ Admin browser ──> Worker "jote-admin" ─┘    one alarm starts the next sp
 
 ## Wheels and odds
 
-Every slice on a wheel is the same size and equally likely. Similar prizes are spread around the wheel. Both prize lists add up to 600 tenths over 16 slices, so players get back 93.75% and the house keeps 6.25%. With equal slices a prize of 30x or 40x would land once in 16 spins and lose money, so the top prize is 10x. Change `VERSION` in `src/odds.ts` whenever the lists change.
+Every slice on a wheel is the same size and equally likely. Similar prizes are spread around the wheel. The player wheel has 12 slices: six pairs, four threes and two with all four players. Each of the three prize lists adds up to 600 tenths over 16 slices, so players get back 93.75% and the house keeps 6.25%. With equal slices a prize of 30x or 40x would land once in 16 spins and lose money, so the top prize is 10x. Change `VERSION` in `src/odds.ts` whenever the lists change.
 
 ## One spin
 

@@ -4,7 +4,7 @@
 // Multipliers are whole tenths (16 = 1.6x), so money never touches decimals.
 
 /** Change this when the lists below change, so old spins are not checked against new wheels. */
-export const VERSION = 2;
+export const VERSION = 3;
 
 export function permutations(a: number[]): number[][] {
   if (a.length < 2) return [a];
@@ -15,7 +15,11 @@ export function permutations(a: number[]): number[][] {
   return [...out.values()];
 }
 
-export const GROUPS = [[1, 2], [2, 3, 4], [1, 3], [1, 2, 4], [3, 4], [1, 4], [1, 2, 3], [2, 4], [1, 3, 4], [2, 3]];
+/** Four players would have 24 orders, too many to read on a wheel. These 8 put every player in every place equally often. */
+export const ordersFor = (seats: number[]): number[][] => seats.length < 4 ? permutations(seats)
+  : [seats, seats.toReversed()].flatMap(a => a.map((_, i) => [...a.slice(i), ...a.slice(0, i)]));
+
+export const GROUPS = [[1, 2, 3, 4], [1, 2], [2, 3, 4], [1, 3], [1, 2, 4], [3, 4], [1, 2, 3, 4], [1, 4], [1, 2, 3], [2, 4], [1, 3, 4], [2, 3]];
 
 export const PAIRS = [
   [100, 10], [16, 20], [24, 8], [10, 15], [20, 12], [8, 28], [18, 10], [10, 16],
@@ -25,7 +29,11 @@ export const TRIPLES = [
   [100, 10, 10], [16, 12, 8], [5, 15, 10], [8, 16, 12], [12, 8, 8], [15, 10, 5], [12, 8, 16], [10, 5, 15],
   [8, 12, 8], [16, 8, 12], [5, 10, 15], [12, 16, 8], [8, 8, 12], [15, 5, 10], [8, 12, 16], [10, 15, 5],
 ];
-export const patternsFor = (seats: number) => (seats === 2 ? PAIRS : TRIPLES);
+export const QUADS = [
+  [50, 10, 5, 5], [15, 10, 5, 5], [12, 10, 8, 5], [5, 20, 5, 5], [16, 10, 5, 5], [10, 5, 15, 5], [8, 12, 5, 10], [18, 8, 5, 5],
+  [20, 5, 5, 5], [10, 10, 8, 8], [5, 15, 5, 10], [10, 12, 8, 5], [5, 5, 20, 5], [5, 16, 10, 5], [15, 5, 10, 5], [12, 8, 8, 8],
+];
+export const patternsFor = (seats: number) => seats === 2 ? PAIRS : seats === 3 ? TRIPLES : QUADS;
 
 export function chances(): { mult: number; chance: number }[] {
   const m = new Map<number, number>([[0, 1]]);

@@ -5,7 +5,7 @@ import { Desk } from './desk.ts';
 import { Games } from './games.ts';
 import { type Answer, type Call, HEADERS, Limiter, int, text } from './http.ts';
 import type { Logger } from './log.ts';
-import { GROUPS, PAIRS, STAKES, TRIPLES, VERSION, chances, returned } from './odds.ts';
+import { GROUPS, PAIRS, QUADS, STAKES, TRIPLES, VERSION, chances, returned } from './odds.ts';
 import { GameError, type Store } from './store.ts';
 import type { Tracker } from './tracker.ts';
 
@@ -44,7 +44,7 @@ export function createApp(cfg: AppConfig) {
     store.run('UPDATE accounts SET seen = ? WHERE id = ?', now, id);
   };
   const limit = (l: Limiter, key: string) => { if (cfg.rateLimits && !l.allow(key)) throw new GameError('Too fast. Wait a moment', 429); };
-  const odds = JSON.stringify({ version: VERSION, stakes: STAKES, groups: GROUPS, pairs: PAIRS, triples: TRIPLES, returned: returned(), chances: chances() });
+  const odds = JSON.stringify({ version: VERSION, stakes: STAKES, groups: GROUPS, pairs: PAIRS, triples: TRIPLES, quads: QUADS, returned: returned(), chances: chances() });
 
   function api(c: Call, note: { player?: number }): unknown {
     const { path } = c, route = `${c.method} ${path}`, b = c.body ?? {};

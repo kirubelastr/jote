@@ -182,7 +182,7 @@ async function show(round) {
   try {
     let skipped = false;
     $('skip').onclick = () => { skipped = true; wheel.skip?.(); };
-    const names = [`Players ${round.seats.slice().sort().join(', ')} get paid`, `Order: ${round.seats.join(' › ')}`, 'And the prizes are'];
+    const names = [round.seats.length === 4 ? 'All four players get paid' : `Players ${round.seats.slice().sort().join(', ')} get paid`, `Order: ${round.seats.join(' › ')}`, 'And the prizes are'];
     const three = wheels(odds, round);
     for (const [i, w] of three.entries()) {
       say(w.title);

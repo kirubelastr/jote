@@ -1,20 +1,20 @@
 import { FIRST_SPEED, throwWheel } from './motion.js';
-import { permutations } from './verify.js';
+import { ordersFor, patternsFor } from './verify.js';
 
 const TAU = Math.PI * 2, TOP = -Math.PI / 2, BULBS = 24, GOLD = '#ffc928', INK = '#2b0509';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 export const times = m => `${m / 10}×`;
 
 export function wheels(odds, round) {
-  const seats = odds.groups[round.group], orders = permutations(seats), copies = seats.length === 2 ? 4 : 2;
-  const patterns = seats.length === 2 ? odds.pairs : odds.triples;
+  const seats = odds.groups[round.group], orders = ordersFor(seats), copies = [4, 2, 1][seats.length - 2];
   return [
     { title: 'Who gets paid?', slices: groupSlices(odds), at: round.group },
     { title: 'In what order?', slices: Array.from({ length: copies }, () => orders).flat().map(o => ({ label: o.join(' › ') })), at: round.order + orders.length * Math.floor(Math.random() * copies) },
-    { title: 'How much?', slices: patterns.map(p => ({ label: p.map(times).join(' / '), gold: p[0] >= 50 })), at: round.pattern },
+    { title: 'How much?', slices: prizeSlices(patternsFor(odds, seats.length)), at: round.pattern },
   ];
 }
-export const groupSlices = odds => odds.groups.map(g => ({ label: g.join(' / ') }));
+export const groupSlices = odds => odds.groups.map(g => ({ label: g.join(' / '), gold: g.length === 4 }));
+const prizeSlices = patterns => patterns.map(p => ({ label: p.map(times).join(' / '), gold: p[0] >= 50 }));
 
 const sheet = (size, d, paint) => {
   const c = document.createElement('canvas'), x = c.getContext('2d');
@@ -49,8 +49,8 @@ export class Wheels {
     this.odds = odds;
     const seats = odds.groups.find(g => g.length === 3);
     this.set(0, groupSlices(odds));
-    this.set(1, permutations(seats).map(o => ({ label: o.join(' › ') })));
-    this.set(2, odds.triples.map(p => ({ label: p.map(times).join(' / '), gold: p[0] >= 50 })));
+    this.set(1, ordersFor(seats).map(o => ({ label: o.join(' › ') })));
+    this.set(2, prizeSlices(odds.triples));
   }
   resize() {
     const r = this.canvas.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
@@ -137,14 +137,14 @@ export class Wheels {
       }
       disc(x, R, round(x, R, [[0, 'rgba(60,0,8,.35)'], [.32, 'rgba(60,0,8,0)'], [.9, 'rgba(60,0,8,0)'], [1, 'rgba(60,0,8,.42)']]));
       x.textAlign = 'right'; x.textBaseline = 'middle';
-      for (const s of w.slices) {
-        let text = s.label, size = this.labelSize(x, s);
-        if (size < 7) { text = text.replaceAll(' / ', '/'); size = this.labelSize(x, { ...s, label: text }); }
-        const font = n => { x.font = FONT(n); };
-        if (size < 5) continue;
-        x.save(); x.rotate((s.from + s.to) / 2); font(size); x.fillStyle = s.red ? '#fff' : INK;
+      let texts = w.slices.map(s => s.label);
+      const smallest = () => Math.min(...w.slices.map((s, i) => this.labelSize(x, { ...s, label: texts[i] })));
+      for (const [from, to] of [[' / ', '/'], ['×', '']]) if (smallest() < 7) texts = texts.map(t => t.replaceAll(from, to));
+      const size = smallest();
+      if (size >= 5) for (const [i, s] of w.slices.entries()) {
+        x.save(); x.rotate((s.from + s.to) / 2); x.font = FONT(size); x.fillStyle = s.red ? '#fff' : INK;
         if (s.red) { x.shadowColor = 'rgba(60,0,8,.8)'; x.shadowBlur = 3 * d; }
-        x.fillText(text, R * .93, 0); x.restore();
+        x.fillText(texts[i], R * .93, 0); x.restore();
       }
     });
   }
