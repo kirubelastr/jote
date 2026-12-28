@@ -14,7 +14,8 @@ import { Tracker } from './tracker.ts';
 
 export type Config = { dataDir: string; trustProxy: boolean; rateLimits: boolean; beacon?: Beacon };
 
-const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', jpg: 'image/jpeg', mp3: 'audio/mpeg' };
+const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', jpg: 'image/jpeg', mp3: 'audio/mpeg',
+  png: 'image/png', svg: 'image/svg+xml', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8', xml: 'application/xml', webmanifest: 'application/manifest+json' };
 type Files = Map<string, { body: Buffer; type: string; etag: string }>;
 
 /** Files are loaded once into a fixed list, so no URL can reach any other file. */

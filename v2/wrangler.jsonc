@@ -11,7 +11,7 @@
   "ratelimits": [{ "name": "FLOOD", "namespace_id": "7101", "simple": { "limit": 600, "period": 10 } }],
   "version_metadata": { "binding": "VERSION" },
   // CLOCK_MINUTES: how far players' clocks are ahead of UTC (Ethiopia 180). GAME_URL: the game's address, for the admin's big screen button.
-  "vars": { "CLOCK_MINUTES": "180", "GAME_URL": "" },
+  "vars": { "CLOCK_MINUTES": "180", "GAME_URL": "https://jote.dawn-pine-4c11.workers.dev" },
   "observability": { "enabled": true, "traces": { "enabled": true, "head_sampling_rate": 0.05 } },
   "workers_dev": true,
   "preview_urls": false

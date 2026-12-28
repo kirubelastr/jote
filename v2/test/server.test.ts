@@ -88,6 +88,17 @@ test('finding players: open tables are shared, the one with a waiting bet first;
   assert.equal(joined[3], at.code, 'a full table is skipped');
 });
 
+test('search engines and shared links get everything they need', async () => {
+  const html = await (await fetch(base + '/')).text();
+  for (const part of [/<title>[^<]{20,60}<\/title>/, /name="description" content="[^"]{70,160}"/, /rel="canonical" href="https:/]) assert.match(html, part);
+  assert.equal(JSON.parse(/ld\+json">(.*?)<\/script>/.exec(html)![1]).name, 'Jote');
+  const site = /rel="canonical" href="([^"]+)"/.exec(html)![1];
+  const files = [...html.matchAll(/(?:href|src)="(\/[\w.-]+)"/g)].map(m => m[1]);
+  const manifest = await (await fetch(base + '/site.webmanifest')).json() as { icons: { src: string }[] };
+  for (const f of [...files, ...manifest.icons.map(i => i.src), /og:image" content="([^"]+)"/.exec(html)![1].replace(site, '/'), '/robots.txt', '/sitemap.xml']) assert.equal((await fetch(base + f)).status, 200, f);
+  assert.ok((await (await fetch(base + '/sitemap.xml')).text()).includes(`<loc>${site}</loc>`));
+});
+
 test('demo: opens with a demo player that bets by itself and never sways the result', async () => {
   const t = (await call('guest', { demo: true })).body.token as string;
   const { table } = (await call('sit', { find: true }, t)).body;

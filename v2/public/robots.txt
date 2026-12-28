@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://jote.dawn-pine-4c11.workers.dev/sitemap.xml

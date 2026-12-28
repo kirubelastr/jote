@@ -1,0 +1,32 @@
+{
+  "name": "Jote",
+  "short_name": "Jote",
+  "description": "Spin three wheels online for free. Try the demo at once or play with friends. The odds are shown and every spin can be checked. Free coins with no cash value.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f0561d",
+  "theme_color": "#f0561d",
+  "lang": "en",
+  "categories": [
+    "games"
+  ],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
