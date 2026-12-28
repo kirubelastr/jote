@@ -56,9 +56,10 @@ You need a Cloudflare account. You do not need a separate database or any API ke
 
 You get two addresses: `jote.<you>.workers.dev` for players and `jote-admin.<you>.workers.dev` for admins. The computer version and the Cloudflare version have separate players and coins.
 
-**Automatic updates from GitHub.** In the Cloudflare dashboard, open Workers & Pages, choose Create, connect this repository, and name the Worker `jote`. Leave the root directory and the build command empty, keep `npx wrangler deploy` as the deploy command and `main` as the branch. For the admin site, make a second Worker named `jote-admin` from the same repository, with the root directory `v2` and the deploy command `npx wrangler deploy -c wrangler.admin.jsonc`. Put `jote` online first, because the admin site needs it. After that, each push to `main` puts the new version online by itself.
+**Automatic updates from GitHub.** In the Cloudflare dashboard, open Workers & Pages, choose Create, connect this repository, and name the Worker `jote`. Leave the root directory and the build command empty, keep `npx wrangler deploy` as the deploy command and `main` as the branch. For the admin site, make a second Worker named `jote-admin` from the same repository, with the root directory `admin-site` and everything else as it is. Turn off builds for other branches in both. Put `jote` online first, because the admin site needs it. After that, each push to `main` puts the new version online by itself.
 
 - **Protect the admin address.** Turn on Cloudflare Access for `jote-admin`, so only the emails you choose can reach the sign-in page.
+- **Not signed in on this computer?** `npm run cloud:owner -- abel paste` shows the value to paste in the Cloudflare website instead.
 - **The only secret** is `OWNER`, the first owner's name and scrambled password. `npm run cloud:owner` sets it. Running it again resets a lost owner password.
 - **Settings** are in `wrangler.jsonc`: `CLOCK_MINUTES` decides when a day starts (180 is Ethiopia). Set `GAME_URL` if the game gets its own domain.
 - **Going back in time:** Cloudflare can restore the database to any minute of the last 30 days.

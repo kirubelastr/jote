@@ -340,12 +340,14 @@ test('checking every coin finds a change, locks betting, and opens it again once
   assert.equal(app.store.meta('ledger_problem'), '');
 });
 
-test('Cloudflare gets the same settings from the top folder as from v2', () => {
+test('Cloudflare gets the same settings from GitHub as from v2', () => {
   const read = (...path: string[]) => JSON.parse(readFileSync(join(import.meta.dirname, '..', ...path), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
-  const top = read('..', 'wrangler.jsonc'), here = read('wrangler.jsonc');
-  assert.deepEqual([top.main, top.assets.directory], ['v2/' + here.main, 'v2/' + here.assets.directory]);
-  for (const c of [top, here]) { delete c.main; delete c.assets.directory; delete c.$schema; }
-  assert.deepEqual(top, here);
+  for (const [folder, file, to] of [['', 'wrangler.jsonc', 'v2/'], ['admin-site', 'wrangler.admin.jsonc', '../v2/']]) {
+    const online = read('..', folder, 'wrangler.jsonc'), here = read(file);
+    assert.deepEqual([online.main, online.assets.directory], [to + here.main, to + here.assets.directory]);
+    for (const c of [online, here]) { delete c.main; delete c.assets.directory; delete c.$schema; }
+    assert.deepEqual(online, here);
+  }
 });
 
 test('the headers Cloudflare sends with files match the ones here', () => {
