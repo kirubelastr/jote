@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { Beacon } from './beacon.ts';
 import type { Log } from './log.ts';
 import { type Result, newSeed, sha256, spinResult } from './fair.ts';
@@ -6,17 +6,18 @@ import { MAX_MULT, STAKES, VERSION, payout } from './odds.ts';
 import { type Account, type Bet, GameError, HOUSE, MINT, type Round, Store, type Table } from './store.ts';
 
 const REFILL_WAIT = 10 * 60_000;
-const WAIT_FOR_OTHERS = 75_000; // longer than one whole spin on screen, so nobody misses a bet while watching
+const WAIT_FOR_SEATED = 75_000;
+const WAIT_FOR_NEW = 15_000;
+const WAIT_WITH_DEMO = 5_000;
+const HERE = 90_000, GONE = 180_000;
 const IDLE_TABLE = 3600_000;
-const STAY_LOCAL = 60_000; // after a failed public draw, spin without one for this long
+const STAY_LOCAL = 60_000;
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-type Seat = { code: string; seat: number; account: number; skips: number; name: string; look: string };
+type Seat = { code: string; seat: number; account: number; skips: number; name: string; look: string; kind: string };
 
-/** One table has four seats. Empty seats belong to the house. Betting closes when everyone seated has bet;
- * the result mixes the table's secret, the players' random ids and, when it can be reached, a public draw. */
 export class Games {
   store: Store;
-  desk = ''; // table run by the control desk: nobody can join it, and only the desk starts its spins
+  desk = '';
   private beacon: Beacon;
   private log?: Log;
   private localUntil = 0;
@@ -25,7 +26,7 @@ export class Games {
 
   private table(code: string) { return this.store.get<Table>('SELECT * FROM tables WHERE code = ?', code); }
   private seats(code: string) {
-    return this.store.all<Seat>('SELECT s.*, a.name, a.look FROM seats s JOIN accounts a ON a.id = s.account WHERE code = ? ORDER BY seat', code);
+    return this.store.all<Seat>('SELECT s.*, a.name, a.look, a.kind FROM seats s JOIN accounts a ON a.id = s.account WHERE code = ? ORDER BY seat', code);
   }
   private seatOf(id: number) { return this.store.get<Seat>('SELECT * FROM seats WHERE account = ?', id); }
   private openBets(code: string) { return this.store.all<Bet>("SELECT * FROM bets WHERE code = ? AND status = 'open' ORDER BY seat", code); }
@@ -37,7 +38,6 @@ export class Games {
     const a = this.store.account(id), at = this.seatOf(id);
     return { name: a.name, look: a.look, balance: a.balance, refillAt: a.balance < STAKES[0] ? a.last_refill + REFILL_WAIT : null, now: Date.now(), table: at ? this.tableView(at.code, id, at.seat) : null };
   }
-  /** The big screen: only the desk's table can be watched. */
   watch(code: string) {
     if (!this.desk || code !== this.desk) throw new GameError('Not found', 404);
     return { name: '', balance: 0, refillAt: null, now: Date.now(), table: this.tableView(code, 0, 0) };
@@ -49,7 +49,7 @@ export class Games {
       const taken = new Map(this.seats(t.code).map(s => [s.seat, s]));
       const round = t.last_round ? this.store.get<Round>('SELECT * FROM rounds WHERE id = ?', t.last_round)! : null;
       return {
-        code: t.code, stake: t.stake, seat, nextHash: sha256(t.server_seed),
+        code: t.code, open: !!t.open, stake: t.stake, seat, nextHash: sha256(t.server_seed),
         spinsIn: t.deadline ? Math.max(0, t.deadline - Date.now()) : null,
         draw: t.draw || null,
         seats: [1, 2, 3, 4].map(n => {
@@ -70,15 +70,25 @@ export class Games {
     };
   }
 
-  /** No code: open a new table. With a code: join it, or change seat if already there. */
-  sit(id: number, code: string | null, seat: number | null) {
+  /** An open table where someone is here now, first of all one where a player already waits with a bet. */
+  private findTable(id: number) {
+    return this.store.get<{ code: string }>(`SELECT t.code FROM accounts a JOIN seats s ON s.account = a.id JOIN tables t ON t.code = s.code
+      WHERE a.seen > ? AND a.blocked = 0 AND a.id <> ? AND t.open = 1 AND t.code <> ? AND t.stake <= (SELECT balance FROM accounts WHERE id = ?)
+        AND (SELECT count(*) FROM seats x WHERE x.code = t.code AND x.account <> ?) < 4
+      ORDER BY EXISTS(SELECT 1 FROM bets b WHERE b.code = t.code AND b.status = 'open') DESC, a.seen DESC LIMIT 1`, Date.now() - HERE, id, this.desk, id, id)?.code;
+  }
+  sit(id: number, code: string | null, seat: number | null, find = false) {
     return this.store.tx(() => {
       this.mustBeFree(id);
       const s = this.store;
       if (code && (code === this.desk || !this.table(code))) throw new GameError('No table has that code', 404);
+      if (!code && find) {
+        const now = this.seatOf(id)?.code;
+        code = this.findTable(id) ?? (now && this.table(now)!.open ? now : null);
+      }
       if (!code) {
         do code = Array.from({ length: 5 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.table(code));
-        s.run('INSERT INTO tables(code,stake,server_seed,active) VALUES(?,?,?,?)', code, STAKES[0], newSeed(), Date.now());
+        s.run('INSERT INTO tables(code,stake,server_seed,active,open) VALUES(?,?,?,?,?)', code, STAKES[0], newSeed(), Date.now(), find ? 1 : 0);
       }
       const taken = this.seats(code).filter(x => x.account !== id).map(x => x.seat);
       const mine = this.seatOf(id);
@@ -89,6 +99,7 @@ export class Games {
       s.run('DELETE FROM seats WHERE account = ?', id);
       s.run('INSERT INTO seats(code,seat,account) VALUES(?,?,?)', code, next, id);
       s.run('UPDATE tables SET active = ? WHERE code = ?', Date.now(), code);
+      for (const c of new Set([code, mine?.code ?? code])) this.sendDemoHome(c);
       return this.view(id);
     });
   }
@@ -125,13 +136,75 @@ export class Games {
       s.move(id, HOUSE, stake, 'stake', String(bet));
       s.run('UPDATE seats SET skips = 0 WHERE account = ?', id);
       if (t.code === this.desk) return this.view(id);
-      if (this.openBets(t.code).length === this.seats(t.code).length) this.close(t);
-      else s.run('UPDATE tables SET active = ?, deadline = CASE deadline WHEN 0 THEN ? ELSE deadline END WHERE code = ?',
-        Date.now(), Date.now() + WAIT_FOR_OTHERS, t.code);
+      const seats = this.seats(t.code), demo = seats.find(x => x.kind === 'demo');
+      const bets = this.openBets(t.code).length, now = Date.now(), everyone = bets === seats.length;
+      if (bets === 4) this.close(t);
+      else {
+        const wait = now + (!everyone ? WAIT_FOR_SEATED : demo ? WAIT_WITH_DEMO : WAIT_FOR_NEW);
+        s.run('UPDATE tables SET active = ?, deadline = ? WHERE code = ?', now, bets < 2 ? 0 : t.deadline ? Math.min(t.deadline, wait) : wait, t.code);
+      }
+      if (demo && demo.account !== id) this.demoBet(demo.account, stake);
       return this.view(id);
   }
 
-  /** No more bets. Picks a public draw that is still in the future, or spins at once if that network is down. */
+  /** A pretend player for someone who is alone. It bets coins from the mint whenever that player bets. */
+  addDemo(id: number) {
+    return this.store.tx(() => {
+      const s = this.store, at = this.seatOf(id);
+      if (!at) throw new GameError('Join a table first', 409);
+      const t = this.table(at.code)!;
+      if (t.draw) throw new GameError('Wait for this spin to finish', 409);
+      if (this.seats(t.code).length > 1) throw new GameError('Another player is already here', 409);
+      const demo = s.get<{ id: number }>("SELECT id FROM accounts WHERE kind = 'demo' AND id NOT IN (SELECT account FROM seats) LIMIT 1")?.id
+        ?? Number(s.run("INSERT INTO accounts(kind,name,created) VALUES('demo','Demo',?)", Date.now()).lastInsertRowid);
+      s.run('INSERT INTO seats(code,seat,account) VALUES(?,?,?)', t.code, at.seat % 4 + 1, demo);
+      if (this.openBets(t.code).length) this.demoBet(demo, t.stake);
+      return this.view(id);
+    });
+  }
+  private demoBet(demo: number, stake: number) {
+    const has = this.store.account(demo).balance, request = randomUUID();
+    if (has > stake) this.store.move(demo, MINT, has - stake, 'demo-out', request);
+    if (has < stake) this.store.move(MINT, demo, stake - has, 'demo-in', request);
+    this.place(demo, stake, request);
+  }
+  private sendDemoHome(code: string) {
+    const seats = this.seats(code), demo = seats.find(x => x.kind === 'demo');
+    if (demo && seats.length !== 2 && !this.openBets(code).length) this.store.run('DELETE FROM seats WHERE account = ?', demo.account);
+  }
+
+  /** Only while nobody else has bet: then the wait for a second player has not ended. */
+  cancel(id: number) {
+    return this.store.tx(() => {
+      const bet = this.store.get<Bet>("SELECT * FROM bets WHERE account = ? AND status = 'open'", id), t = bet && this.table(bet.code);
+      if (!bet || !t) return this.view(id);
+      if (t.draw || t.deadline || t.code === this.desk || this.openBets(t.code).length > 1) throw new GameError('Another player has bet, so this spin will start', 409);
+      this.refund([bet]);
+      return this.view(id);
+    });
+  }
+  /** Call inside tx(). */
+  refund(bets: Bet[]) {
+    for (const b of bets) {
+      this.store.run("UPDATE bets SET status = 'refunded' WHERE id = ?", b.id);
+      this.store.move(HOUSE, b.account, b.stake, 'refund', String(b.id));
+    }
+  }
+
+  waiting() {
+    return this.store.all<Table>("SELECT * FROM tables WHERE draw = 0 AND code <> ? AND code IN (SELECT code FROM bets WHERE status = 'open') LIMIT 50", this.desk).map(t => {
+      const bets = this.openBets(t.code);
+      return { code: t.code, stake: t.stake, seated: this.seats(t.code).length, players: bets.map(b => ({ seat: b.seat, id: b.account, name: this.store.account(b.account).name })), since: Math.min(...bets.map(b => b.created)), spinsIn: t.deadline ? Math.max(0, t.deadline - Date.now()) : null };
+    });
+  }
+  start(code: string) {
+    this.store.tx(() => {
+      const t = this.table(code);
+      if (!t || t.code === this.desk || t.draw || !this.openBets(code).length) throw new GameError('That table is not waiting any more', 409);
+      this.close(t);
+    });
+  }
+
   close(t: Table) {
     const played = new Set(this.openBets(t.code).map(b => b.account));
     for (const x of this.seats(t.code)) if (!played.has(x.account)) {
@@ -143,7 +216,6 @@ export class Games {
     if (local) this.spin(t, 0, '');
   }
 
-  /** Runs often: reads each public draw once and finishes every table waiting for it. */
   async draws(now = Date.now()) {
     const due = this.store.all<{ draw: number }>('SELECT DISTINCT draw FROM tables WHERE draw > 0').filter(t => this.beacon.time(t.draw) <= now);
     await Promise.all(due.map(({ draw }) => {
@@ -168,8 +240,9 @@ export class Games {
   }
   private spin(t: Table, draw: number, publicDraw: string) {
     const s = this.store, bets = this.openBets(t.code), now = Date.now();
+    // The demo player's id is left out, because the server makes it.
     // The secret was promised (as a hash) before anyone bet. Mixed in: the players' random ids and the public draw, if any.
-    const clientSeed = [...bets.map(b => b.request), ...(draw ? [publicDraw] : [])].join('+');
+    const clientSeed = [...bets.filter(b => s.account(b.account).kind !== 'demo').map(b => b.request), ...(draw ? [publicDraw] : [])].join('+');
     const result = spinResult(t.server_seed, clientSeed);
     const round = Number(s.run('INSERT INTO rounds(code,server_seed,client_seed,result,created,draw) VALUES(?,?,?,?,?,?)',
       t.code, t.server_seed, clientSeed, JSON.stringify({ ...result, version: VERSION }), now, draw).lastInsertRowid);
@@ -179,17 +252,21 @@ export class Games {
       if (won) s.move(HOUSE, b.account, won, 'payout', String(b.id));
     }
     s.run('UPDATE tables SET server_seed=?, draw=0, last_round=?, active=? WHERE code=?', newSeed(), round, now, t.code);
+    this.sendDemoHome(t.code);
     this.log?.info('spin', { round, table: t.code, bets: bets.length, staked: bets.reduce((n, b) => n + b.stake, 0), publicDraw: draw > 0 });
   }
 
-  /** Runs every second: closes betting on tables that waited long enough. Also picks up bets left open by a crash. */
   tick(now = Date.now()) {
+    this.store.run(`DELETE FROM seats WHERE code <> ? AND code IN (SELECT code FROM bets WHERE status = 'open')
+      AND account NOT IN (SELECT account FROM bets WHERE status = 'open')
+      AND account IN (SELECT id FROM accounts WHERE kind = 'guest' AND seen < ?)`, this.desk, now - GONE);
     for (const { code } of this.store.all<Table>('SELECT code FROM tables WHERE deadline > 0 AND deadline <= ?', now))
-      this.store.tx(() => { const t = this.table(code); if (t?.deadline) this.close(t); });
+      this.store.tx(() => { const t = this.table(code); if (!t?.deadline) return; if (this.openBets(code).length > 1) this.close(t); else this.store.run('UPDATE tables SET deadline = 0 WHERE code = ?', code); });
   }
   closeIdle(now = Date.now()) {
     this.store.tx(() => {
       for (const { code } of this.store.all<Table>('SELECT code FROM tables WHERE deadline = 0 AND draw = 0 AND active < ? AND code <> ? LIMIT 500', now - IDLE_TABLE, this.desk)) {
+        this.refund(this.openBets(code));
         this.store.run('DELETE FROM seats WHERE code = ?', code);
         this.store.run('DELETE FROM tables WHERE code = ?', code);
       }

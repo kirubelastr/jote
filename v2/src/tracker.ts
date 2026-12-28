@@ -1,6 +1,5 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 
-/** Live health numbers, kept in memory for the last hour, one slot per minute. */
 export class Tracker {
   readonly started = Date.now();
   private minutes = new Map<number, { requests: number; refused: number; errors: number }>();

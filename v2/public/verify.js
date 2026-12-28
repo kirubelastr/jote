@@ -25,7 +25,6 @@ export async function recompute(serverSeed, clientSeed, odds) {
   return { hash, seats, mults: patterns[await next(patterns.length)] };
 }
 
-/** Reads a draw from the public network itself, not from the Jote server. */
 export async function publicDraw(draw) {
   const urls = ['https://api.drand.sh', 'https://drand.cloudflare.com'];
   try {

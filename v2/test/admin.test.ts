@@ -24,7 +24,6 @@ before(async () => {
 });
 after(async () => { app.server.closeAllConnections(); await new Promise(r => app.server.close(r)); rmSync(dir, { recursive: true, force: true }); });
 
-/** Raw requests, so Host and Origin can be faked. */
 function admin(path: string, o: { body?: unknown; cookie?: string; host?: string; origin?: string | null } = {}) {
   return new Promise<{ status: number; body: any; cookie: string }>((resolve, reject) => {
     const host = o.host ?? `localhost:${port}`, origin = o.origin === undefined ? `http://${host}` : o.origin;
@@ -45,6 +44,7 @@ async function player() {
   return { t, id: app.store.session(t)! };
 }
 const bet = (t: string) => play('bet', { stake: 10, request: randomUUID() }, t);
+const start = async (t: string) => { app.games.start((await play('me', undefined, t)).body.table.code); await app.games.draws(); };
 
 test('nothing is shown without signing in, and the game port has no admin', async () => {
   for (const p of ['me', 'overview', 'players', 'player?id=3', 'rounds', 'events', 'actions']) assert.equal((await admin(p)).status, 401, p);
@@ -86,7 +86,7 @@ test('pausing stops new bets, but a bet already made is finished', async () => {
   assert.equal((await bet(a.t)).status, 200);
   await admin('pause', { body: { on: true }, cookie });
   assert.equal((await bet(b.t)).status, 503);
-  await app.games.draws();
+  await start(a.t);
   assert.equal((await play('me', undefined, a.t)).body.table.last.bets.length, 1);
   await admin('pause', { body: { on: false }, cookie });
   assert.equal((await bet(b.t)).status, 200);
@@ -105,6 +105,20 @@ test('a blocked player cannot play, keeps the coins, and it is on record', async
   assert.ok(log.some((x: any) => x.admin === 'boss' && x.action === 'blocked player' && x.detail === `${p.id}: test reason`));
   assert.throws(() => app.store.run('DELETE FROM admin_log'), /append-only/);
   assert.equal((await admin('block', { body: { id: 2, on: true }, cookie })).status, 404, 'the house is not a player');
+});
+
+test('an admin can start a table with one waiting player; a viewer cannot; it is on record', async () => {
+  const cookie = await signIn('desk'), viewer = await signIn('helper'), p = await player();
+  const { code } = (await bet(p.t)).body.table, body = { code };
+  assert.ok((await admin('waiting', { cookie })).body.some((t: any) => t.code === code && t.spinsIn === null && t.players[0].name === 'Sara'));
+  assert.equal((await admin('start', { body })).status, 401);
+  assert.equal((await admin('start', { body, cookie: viewer })).status, 403);
+  assert.equal((await admin('start', { body: { code: app.desk.code }, cookie })).status, 409);
+  assert.ok((await admin('start', { body, cookie })).body.every((t: any) => t.code !== code));
+  assert.equal((await admin('start', { body, cookie })).status, 409);
+  await app.games.draws();
+  assert.equal((await play('me', undefined, p.t)).body.table.last.bets.length, 1);
+  assert.ok((await admin('actions', { cookie: await signIn('boss') })).body.some((x: any) => x.admin === 'desk' && x.action === 'started table' && x.detail === code));
 });
 
 test('control desk: bets, receipts, spin and results, with every coin accounted for', async () => {
@@ -152,8 +166,8 @@ test('the big screen shows only the desk table, never its secret, and players ca
 
 test('the numbers add up, and spins are found by receipt, number, table and date', async () => {
   const cookie = await signIn('helper'), p = await player();
-  await bet(p.t); await app.games.draws();
-  await new Promise(r => setTimeout(r, 2100)); // the overview is reused for two seconds
+  await bet(p.t); await start(p.t);
+  await new Promise(r => setTimeout(r, 2100));
   const o = (await admin('overview', { cookie })).body, sum = app.store.get<any>("SELECT count(*) n, sum(stake) s, sum(payout) p FROM bets WHERE status = 'done'")!;
   const total = o.days.reduce((s: any, d: any) => ({ n: s.n + d.bets, s: s.s + d.staked, p: s.p + d.paid }), { n: 0, s: 0, p: 0 });
   assert.deepEqual(total, { ...sum });
@@ -189,7 +203,7 @@ test('a database from before the admin page is upgraded', () => {
   const path = join(dir, 'old.db'), s = new Store(path), id = s.session(s.newGuest('Old', '00'))!;
   s.db.close();
   const raw = new DatabaseSync(path);
-  raw.exec('DROP INDEX accounts_seen; DROP INDEX accounts_created; ALTER TABLE accounts DROP COLUMN seen; ALTER TABLE accounts DROP COLUMN blocked; ALTER TABLE accounts DROP COLUMN created'); raw.close();
+  raw.exec('DROP INDEX accounts_seen; DROP INDEX accounts_created; ALTER TABLE accounts DROP COLUMN seen; ALTER TABLE accounts DROP COLUMN blocked; ALTER TABLE accounts DROP COLUMN created; ALTER TABLE tables DROP COLUMN open'); raw.close();
   const next = new Store(path);
   assert.ok(next.account(id).created > Date.now() - 60_000);
   assert.deepEqual([next.account(id).blocked, next.audit()], [0, []]);

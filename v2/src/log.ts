@@ -14,7 +14,6 @@ export class Log {
   private day = '';
   private busy = false;
   private timer: ReturnType<typeof setInterval>;
-  /** Warnings and errors are also handed over here, for the admin page. */
   onProblem: (level: Level, event: string, detail: string) => void = () => {};
 
   constructor(dir: string) {
@@ -43,7 +42,6 @@ export class Log {
       console.error(line.trimEnd());
       try { this.onProblem(level, event, JSON.stringify(fields).slice(0, 2000)); } catch { /* logging must never break the game */ }
     }
-    // A flood must not fill the disk or the memory.
     if (this.size > DAY_LIMIT || this.waiting > FULL) return;
     this.size += line.length;
     this.waiting += line.length;

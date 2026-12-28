@@ -50,7 +50,7 @@ Every slice on a wheel is the same size and equally likely. Similar prizes are s
 
 1. The table shows the fingerprint of the next secret.
 2. Players bet. Coins move to the house at once.
-3. Betting closes when everyone seated has bet, or 75 seconds after the first bet. The next public draw is chosen by number, 1 to 4 seconds ahead. The wheel turns while it waits. If the network is known to be down, it spins at once.
+3. One bet alone waits for a second player and can be cancelled; an admin can also start that table. A player who is alone can add a demo player: it bets coins from the mint, its random id is not used in the result, and it leaves when a second real player sits down. Once two players have bet, betting closes 15 seconds after everyone seated has bet, at once when all four seats have bet, and 75 seconds later at most. The next public draw is chosen by number, 1 to 4 seconds ahead. The wheel turns while it waits. If the network is known to be down, it spins at once.
 4. The result comes from the secret, the players' random ids and the public draw if there is one, mixed together. Payouts are saved in the same transaction.
 5. Phones show the result and reveal the secret. "Check the last spin" repeats the maths and reads the public draw straight from drand.
 
@@ -66,7 +66,7 @@ Coins and receipts are not on a blockchain. They are in the hash-chained ledger.
 
 It is a separate web server on its own port that only answers on the computer running the game. To use it from elsewhere, use a VPN or an SSH tunnel; do not put it behind the public proxy.
 
-- **Roles:** viewers look, cashiers also run the control desk, owners also pause betting and block players.
+- **Roles:** viewers look, cashiers also run the control desk and start waiting online tables, owners also pause betting and block players.
 - **No power over results:** there is no way to choose a result or change a player's balance. Control desk players are topped up to exactly their bet from the mint and emptied before the next one, all in the ledger.
 - **Sign-in:** passwords are stored as scrypt hashes, five tries then a wait, sessions end after 8 hours or 30 minutes without use. Requests from other websites or host names are refused.
 - **Record:** every sign-in and action goes to an append-only table.

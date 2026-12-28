@@ -27,7 +27,6 @@ function table(heads, rows, empty) {
 const card = (title, ...kids) => el('section', 'card', title && el('h2', '', title), ...kids);
 const tile = (label, value, note) => el('div', 'tile', el('span', '', label), el('b', '', value), note && el('span', '', note));
 
-/** Coins the house kept each day: up is a gain, down is a loss. */
 function chart(days) {
   const NS = 'http://www.w3.org/2000/svg', W = Math.max(300, $('page').clientWidth - 34), H = 190, left = 62, bottom = 22, top = 10;
   const svg = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
@@ -51,7 +50,6 @@ function chart(days) {
   return box;
 }
 
-/** Asks first, then does it. The dialog stays open if it fails. */
 function confirmDo(title, text, yes, withReason, action) {
   $('confirmTitle').textContent = title; $('confirmText').textContent = text; $('confirmYes').textContent = yes; $('confirmError').textContent = ''; $('reason').value = ''; $('reasonRow').hidden = !withReason;
   $('confirmBox').querySelector('form').onsubmit = async e => {
@@ -79,7 +77,6 @@ async function showPlayer(id) {
 const playerLink = (id, name) => button(name, () => showPlayer(id).catch(e => fail(e)), 'link');
 const fail = e => { if (!$('app').hidden) { $('alert').textContent = e.message; $('alert').hidden = false; } };
 
-/** A searchable list with a "Show older" button. */
 function listPage(title, heads, load, row, empty, hint) {
   const input = el('input'), out = el('div'), more = button('Show older', () => fill(true)), note = el('p', 'quiet'); let rows = [], turn = 0;
   if (hint) { input.placeholder = hint; input.setAttribute('aria-label', hint); }
@@ -104,11 +101,9 @@ function listPage(title, heads, load, row, empty, hint) {
   return fill();
 }
 
-/** Receipts with a barcode, like the old Jote. Scan one into the search box on Spins to find it. */
 function printReceipts(list) {
   $('papers').replaceChildren(...list.map(b => {
     const NS = 'http://www.w3.org/2000/svg', code = document.createElementNS(NS, 'svg'), made = {}; JsBarcode(made, b.receipt, { format: 'CODE128' });
-    // The library only works out the bars. Drawing them here keeps the page's strict style rules. Ten empty units each side help scanners.
     const bits = made.encodings.map(e => e.data).join(''), bars = document.createElementNS(NS, 'path');
     bars.setAttribute('d', [...bits.matchAll(/1+/g)].map(m => `M${m.index + 10} 0h${m[0].length}v10h-${m[0].length}z`).join('')); code.append(bars); code.setAttribute('shape-rendering', 'crispEdges');
     code.setAttribute('viewBox', `0 0 ${bits.length + 20} 10`); code.setAttribute('preserveAspectRatio', 'none');
@@ -154,9 +149,23 @@ async function loadLatest() {
   latestKey = key;
   box.replaceChildren(table(['#Spin', 'Time', '#Player 1', '#Player 2', '#Player 3', '#Player 4', '#Coins bet', '#Paid out'], rows.map(spinRow), 'No spins at the desk yet.'));
 }
+let waitingKey = '';
+function drawWaiting(list) {
+  const box = document.getElementById('waiting'), key = JSON.stringify(list.map(t => ({ ...t, spinsIn: t.spinsIn && Math.ceil(t.spinsIn / 1000) })));
+  if (!box || (key === waitingKey && box.childElementCount)) return;
+  waitingKey = key;
+  const focus = box.contains(document.activeElement) && document.activeElement.dataset.code;
+  box.replaceChildren(table(['Table', 'Players who bet', '#Seated', '#Bet', 'Waiting since', 'Starts', ''], list.map(t => {
+    const go = button('Start now', async () => { go.disabled = true; try { drawWaiting(await api('start', { code: t.code })); $('alert').hidden = true; } catch (e) { fail(e); } });
+    go.dataset.code = t.code; go.disabled = me.role === 'viewer';
+    return [t.code, el('span', '', ...t.players.flatMap((p, i) => [i ? ', ' : '', playerLink(p.id, p.name)])), t.seated, num(t.stake), when(t.since), t.spinsIn == null ? 'Needs one more player' : `In ${Math.ceil(t.spinsIn / 1000)} s`, go];
+  }), 'Nobody is waiting.'));
+  if (focus) box.querySelector(`[data-code="${focus}"]`)?.focus();
+}
 async function refreshDesk() {
-  const next = await api('desk', null, true);
+  const [next, waiting] = await Promise.all([api('desk', null, true), api('waiting', null, true)]);
   if (tab !== 'Control' || deskBusy) return;
+  drawWaiting(waiting);
   const changed = JSON.stringify(next) !== JSON.stringify(desk), due = revealAt && Date.now() >= revealAt;
   desk = next; if (due) revealAt = 0;
   if (changed || due) drawDesk();
@@ -167,8 +176,8 @@ const pages = {
   async Control() {
     desk = await api('desk');
     if (tab !== 'Control') return;
-    const box = el('section', 'card'); box.id = 'deskCard'; const latest = el('div'); latest.id = 'latest'; latestKey = '';
-    $('page').replaceChildren(box, card('Latest results', latest)); drawDesk(); await loadLatest();
+    const box = el('section', 'card'); box.id = 'deskCard'; const latest = el('div'); latest.id = 'latest'; latestKey = waitingKey = ''; const waiting = el('div'); waiting.id = 'waiting';
+    $('page').replaceChildren(box, card('Online tables waiting to start', waiting), card('Latest results', latest)); drawDesk(); drawWaiting(await api('waiting')); await loadLatest();
   },
   async Today(quiet) {
     const o = await api('overview', null, quiet), d = o.days.at(-1), h = o.health, kept = d.staked - d.paid, week = o.days.slice(-14).reduce((s, x) => ({ staked: s.staked + x.staked, paid: s.paid + x.paid }), { staked: 0, paid: 0 });

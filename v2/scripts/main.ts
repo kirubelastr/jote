@@ -7,7 +7,6 @@ const { server, admin, log } = createServer({
   trustProxy: env.TRUST_PROXY === '1', rateLimits: true,
 });
 server.on('error', e => { log.error('game could not start', e); log.flushNow(); process.exit(1); });
-// The admin page is only for this computer. If its port is taken, the game still runs.
 const adminPort = Number(env.ADMIN_PORT || 8081);
 admin.on('error', e => log.error(`admin page could not start on port ${adminPort}`, e));
 process.on('uncaughtException', e => { log.error('crash', e); log.flushNow(); process.exit(1); });

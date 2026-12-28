@@ -8,14 +8,12 @@ const memory = {
   get: k => { try { return localStorage.getItem('jote.' + k); } catch { return null; } },
   set: (k, v) => { try { v == null ? localStorage.removeItem('jote.' + k) : localStorage.setItem('jote.' + k, v); } catch { /* private mode */ } },
 };
-/** The big screen for the control desk only watches: no coins, no buttons. */
 const watching = new URLSearchParams(location.search).get('watch');
 if (watching) document.body.classList.add('watch');
 const ready = () => watching ? 'Waiting for bets' : 'Tap a player seat, then bet';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const motion = (e, frames, options) => calm.matches ? null : e.animate(frames, options);
 const middle = e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-/** A chip or coin that flies over the page from one point to another. */
 function fly(piece, from, to, ms, delay = 0) {
   if (calm.matches || document.hidden) return Promise.resolve();
   piece.classList.add('flying'); document.body.append(piece);
@@ -26,7 +24,6 @@ function fly(piece, from, to, ms, delay = 0) {
 const chip = v => { const c = el('span', 'chip', num(v)); c.dataset.v = odds.stakes.indexOf(v) + 1; return c; };
 const cardOf = seat => $('seats').children[seat - 1].firstElementChild;
 let chips = null, flying = new Set(), playing = null;
-/** Chips fly to the players who have just bet. */
 function chipsIn(next, table) {
   const fresh = chips?.code === table.code ? [...next].filter(n => !chips.seats.has(n)) : [];
   chips = { code: table.code, seats: next };
@@ -41,7 +38,6 @@ function chipsIn(next, table) {
   return fresh.length > 0;
 }
 let counting = 0, shownCoins = null;
-/** The coin counter rolls to its new value. */
 function coins(to) {
   const b = $('balance').firstElementChild, from = shownCoins ?? to;
   if (to === shownCoins) return;
@@ -55,12 +51,11 @@ function coins(to) {
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-let build, stale = false; // set when the server has a newer version of this page
-let token = memory.get('token'), odds, state, shownRound = null, spinning = false, busy = false, shown = null, offline = false;
+let build, stale = false;
+let token = memory.get('token'), odds, state, shownRound = null, spinning = false, busy = false, shown = null, hint = '', betAt = 0;
 let soundOn = memory.get('sound') !== 'off', audio;
 
 const sounds = {
-  // Two coin clinks, a rising call before the spin, and a coin shower for a win.
   bet() { [1900, 2500, 2100].forEach((f, i) => beep(f, 90, .06, i * .07)); },
   start() { [330, 440, 550].forEach((f, i) => beep(f, 130, .06, i * .09)); },
   win(big) { [523, 659, 784, 1047].forEach((f, i) => beep(f, 280, .09, i * .1)); for (let i = 0; i < (big ? 26 : 8); i++) beep(1700 + Math.random() * 1500, 80, .035, .35 + i * .06); },
@@ -88,11 +83,11 @@ async function api(path, body) {
       });
       const data = await r.json(), b = r.headers.get('x-build');
       if (b) { stale ||= !!build && b !== build; build ??= b; }
-      if (r.ok) { offline = false; return data; }
+      if (r.ok) return data;
       throw new ApiError(data.error, r.status);
     } catch (e) {
       if (e instanceof ApiError) throw e;
-      if (attempt >= 3) { offline = true; throw new ApiError('No connection. Trying again', 0); }
+      if (attempt >= 3) throw new ApiError('No connection. Trying again', 0);
       await wait(400 * 2 ** attempt);
     }
   }
@@ -107,7 +102,12 @@ function render() {
   if (!spinning && !watching) coins(state.balance);
   if (watching && !spinning && !t.draw && $('message').textContent !== ready() && t.seats.some(s => s?.ready)) { shown = null; say(ready()); }
   const people = t.seats.filter(Boolean).length;
-  $('count').textContent = people === 1 ? '1 player and the house' : people === 4 ? '4 players' : `${people} players and the house`;
+  $('count').textContent = people === 1 ? (watching ? '1 player and the house' : 'Needs 1 more player') : people === 4 ? '4 players' : `${people} players and the house`;
+  if (!watching && !spinning && !t.draw) {
+    const text = $('message').textContent, next = waiting ? (t.spinsIn == null ? 'Waiting for one more player' : 'Others can still join') : t.seats.some(s => s?.ready) ? 'A player is waiting for you to bet' : '';
+    if (waiting || text === ready() || text === hint) say(next || ready());
+    hint = next || ready();
+  }
   const betting = new Set([1, 2, 3, 4].filter(n => t.seats[n - 1]?.ready || (spinning && playing?.bets.some(b => b.seat === n))));
   $('seats').replaceChildren(...t.seats.map((s, i) => {
     const n = i + 1, li = el('li'), b = el('button'), place = reveal ? reveal.seats.indexOf(n) : -1;
@@ -124,8 +124,6 @@ function render() {
     li.append(b);
     return li;
   }));
-  // The newest result is on the seats themselves; earlier ones sit below, one column per seat.
-  // The round being spun right now stays secret until the wheel stops.
   const old = t.history.filter(h => (spinning ? h.id < shownRound : h.id <= shownRound) && h.id !== reveal?.id);
   const key = t.code + old.map(h => h.id).join();
   if (render.key !== key) {
@@ -147,14 +145,17 @@ function render() {
   chipsIn(betting, t) && render();
   const poor = state.balance < odds.stakes[0], left = state.refillAt ? state.refillAt - state.now : 0;
   const b = $('bet');
-  b.disabled = spinning || busy || waiting || !!t.draw || (poor ? left > 0 : state.balance < t.stake);
-  b.textContent = spinning || t.draw ? 'Spinning' : waiting ? `Waiting for others: ${Math.ceil((t.spinsIn ?? 0) / 1000)}`
+  $('demo').hidden = !!watching || spinning || !!t.draw || people > 1;
+  $('demo').disabled = busy;
+  const alone = waiting && t.spinsIn == null && !t.draw && !spinning;
+  b.disabled = alone ? busy || Date.now() - betAt < 1500 : spinning || busy || waiting || !!t.draw || (poor ? left > 0 : state.balance < t.stake);
+  b.textContent = spinning || t.draw ? 'Spinning' : alone ? 'Cancel bet' : waiting ? `Starts in ${Math.ceil(t.spinsIn / 1000)}`
     : poor ? (left > 0 ? `Free coins in ${Math.ceil(left / 60000)} min` : 'Get 500 free coins')
-    : state.balance < t.stake ? 'Choose a smaller bet' : `Bet ${num(t.stake)} coins`;
+    : state.balance < t.stake ? 'Choose a smaller bet' : `Bet ${num(t.stake)} coins${t.spinsIn == null ? '' : ` (${Math.ceil(t.spinsIn / 1000)})`}`;
 }
 const say = (text, won = false) => { $('message').classList.toggle('won', won); if ($('message').textContent !== text) $('message').textContent = text; };
 
-const SECONDS = [7, 7, 9], SHOW = [2600, 2600, 3400], PAUSE = 1200; // how long each wheel turns; the last one decides the prize, so it takes longest. SHOW is how long its slice stays out
+const SECONDS = [5, 7, 9], SHOW = [2600, 2600, 3400], PAUSE = 1200;
 async function show(round) {
   spinning = true;
   shownRound = round.id;
@@ -174,7 +175,7 @@ async function show(round) {
       say(names[i]);
       if (!skipped) await wheel.reveal(i, SHOW[i]);
       if (i === 0) { wheel.set(1, three[1].slices); wheel.set(2, three[2].slices); }
-      if (!skipped && i < 2) await wait(PAUSE); // a breath before the next wheel
+      if (!skipped && i < 2) await wait(PAUSE);
     }
   } finally {
     $('skip').hidden = true; spinning = false; shown = round.id;
@@ -182,7 +183,6 @@ async function show(round) {
   if (mine) mine.payout > mine.stake ? sounds.win(mine.mult >= 28) : mine.payout ? sounds.part() : sounds.lose();
   if (!mine) say(`Paid: ${round.seats.map((s, i) => `player ${s} ${times(round.mults[i])}`).join(', ')}`);
   else if (!mine.payout) say(`Not picked. You lost ${num(mine.stake)} coins`);
-  // Never dress up a loss as a win.
   else if (mine.payout < mine.stake) say(`You got ${num(mine.payout)} of your ${num(mine.stake)} coins back`);
   else if (mine.payout === mine.stake) say(`You got your ${num(mine.stake)} coins back`);
   else {
@@ -196,7 +196,7 @@ async function show(round) {
 
 let version = 0;
 async function accept(next, v) {
-  if (v < version) return; // an older answer arrived late
+  if (v < version) return;
   version = v;
   state = next;
   const last = next.table?.last;
@@ -218,6 +218,7 @@ async function act(path, body) {
     const next = await api(path, body);
     busy = false;
     if (path === 'sit' && next.table.code !== state?.table?.code) { shownRound = next.table.last?.id ?? 0; shown = null; if (wheel.loose) wheel.rest(); say(ready()); }
+    if (path === 'cancel') say(ready());
     await accept(next, v);
     return true;
   } catch (e) { busy = false; say(e.message); if (e.status === 401) return restart(); await refresh(); return e.message; }
@@ -228,7 +229,7 @@ async function refresh() {
   try {
     const next = await api(watching ? 'watch/' + encodeURIComponent(watching) : 'me');
     if (busy || spinning) return;
-    if (!next.table && !watching) { say('Your old table closed, so here is a new one'); return void await act('sit', {}); }
+    if (!next.table && !watching) { say('Your old table closed, so here is a new one'); return void await act('sit', { find: true }); }
     if ($('message').textContent.startsWith('No connection')) say('');
     await accept(next, v);
   } catch (e) { if (e.status === 401) restart(); else if (!e.status || e.status === 403) say(e.message); }
@@ -236,8 +237,9 @@ async function refresh() {
 function restart() { memory.set('token', null); location.reload(); }
 
 $('bet').onclick = () => {
+  if (state.table.seats[state.table.seat - 1]?.ready) return void act('cancel', {});
   const poor = state.balance < odds.stakes[0];
-  sounds.bet();
+  sounds.bet(); betAt = Date.now();
   act(...(poor ? ['refill', {}] : ['bet', { stake: state.table.stake, request: newId() }]));
 };
 const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -250,17 +252,19 @@ async function saveProfile() {
   catch (e) { $('menuError').textContent = e.message === 'Invalid request' ? 'Use letters and numbers for your name' : e.message; }
 }
 $('profileForm').onsubmit = e => { e.preventDefault(); saveProfile(); $('menu').close(); };
-async function move(code) {
-  const ok = await act('sit', code ? { code } : {});
+async function move(body) {
+  const ok = await act('sit', body);
   if (ok === true) $('menu').close(); else $('menuError').textContent = ok || 'Wait for the spin to finish';
 }
 $('joinForm').onsubmit = e => {
   e.preventDefault();
   const code = $('joinCode').value.trim().toUpperCase();
   if (!/^[A-Z0-9]{5}$/.test(code)) { $('menuError').textContent = 'A table code has 5 letters or numbers'; return; }
-  move(code);
+  move({ code });
 };
-$('leave').onclick = () => move();
+$('demo').onclick = () => act('demo', {});
+$('find').onclick = () => move({ find: true });
+$('leave').onclick = () => move({});
 $('share').onclick = async () => {
   const url = `${location.origin}/?table=${state.table.code}`;
   try { if (navigator.share) await navigator.share({ title: 'Play Jote with me', url }); else { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copied'; setTimeout(() => $('share').textContent = 'Share invite link', 2000); } }
@@ -339,10 +343,8 @@ function askName() {
     $('welcome').showModal();
   });
 }
-// Remember the fingerprint the player saw before betting, to compare after the spin.
 const remember = () => { if (state?.table && !spinning && state.table.nextHash !== remember.last) { if (remember.last && remember.code === state.table.code) memory.set('hash.' + state.table.code, remember.last); remember.last = state.table.nextHash; remember.code = state.table.code; } };
 
-// Errors on this screen are reported to the game's log, a few at most.
 let reported = 0;
 const report = e => { if (token && reported++ < 3) api('problem', { text: String(e?.stack ?? e).slice(0, 500) }).catch(() => {}); };
 addEventListener('error', e => report(e.error ?? e.message));
@@ -355,12 +357,14 @@ async function boot() {
   const invite = new URLSearchParams(location.search).get('table')?.toUpperCase();
   if (invite) { history.replaceState(null, '', '/'); if (/^[A-Z0-9]{5}$/.test(invite)) await act('sit', { code: invite }); }
   await refresh();
+  const t = state?.table;
+  if (!watching && !invite && t?.open && !t.draw && t.seats.filter(Boolean).length === 1 && !t.seats[t.seat - 1].ready) await act('sit', { find: true });
   if (!$('message').textContent) say(ready());
   for (;;) {
     if (stale && !spinning && !wheel.loose && !document.querySelector('dialog[open]')) return location.reload();
     remember();
     const t = state?.table;
-    await wait(watching ? (t?.draw ? 300 : 800) : document.hidden ? 5000 : t?.draw ? 300 : t?.spinsIn != null ? 700 : t?.seats.filter(Boolean).length > 1 ? 1200 : 3000);
+    await wait(watching ? (t?.draw ? 300 : 800) : document.hidden ? 5000 : t?.draw ? 300 : t?.spinsIn != null ? 700 : t?.seats.some(s => s?.ready) ? 800 : t?.seats.filter(Boolean).length > 1 ? 1200 : 3000);
     await refresh();
   }
 }

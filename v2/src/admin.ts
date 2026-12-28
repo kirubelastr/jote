@@ -26,7 +26,6 @@ async function checkPassword(password: string, stored: string) {
   const [salt, hash] = stored.split(':');
   return timingSafeEqual(await hashPassword(password, salt, 32, COST), Buffer.from(hash, 'hex'));
 }
-/** Adds an admin or replaces the password, and signs out that admin everywhere. */
 export async function saveAdmin(store: Store, name: string, role: Admin['role'], password: string) {
   const hash = await makePassword(password);
   store.tx(() => {
@@ -44,7 +43,7 @@ export function createAdmin(x: { store: Store; games: Games; desk: Desk; log: Lo
   const files = loadFiles(join(import.meta.dirname, '..', 'admin'));
   const headers = { ...HEADERS, 'Content-Security-Policy': HEADERS['Content-Security-Policy'].replace(/connect-src[^;]*/, "connect-src 'self'") };
   const apiHeaders = { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
-  const tries = new Limiter(5 / 900, 5); // five tries, then one more every three minutes
+  const tries = new Limiter(5 / 900, 5);
   const nobody = makePassword(randomBytes(16).toString('hex'));
 
   async function login(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -114,12 +113,11 @@ export function createAdmin(x: { store: Store; games: Games; desk: Desk; log: Lo
     return store.all(`SELECT ${PLAYER} FROM accounts WHERE kind = 'guest' AND id < ? AND name LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 50`, page(q), like(find));
   }
   function player(id: number) {
-    const a = store.get<Account>(`SELECT ${PLAYER} FROM accounts WHERE kind = 'guest' AND id = ?`, id);
+    const a = store.get<Account>(`SELECT ${PLAYER} FROM accounts WHERE kind IN ('guest', 'demo') AND id = ?`, id);
     if (!a) throw new GameError('No such player', 404);
     const sums = store.get("SELECT count(*) bets, coalesce(sum(stake), 0) staked, coalesce(sum(payout), 0) paid FROM bets WHERE account = ? AND status = 'done'", id)!;
     return { ...a, ...sums, recent: store.all("SELECT id, round, code, seat, stake, mult, payout, created FROM bets WHERE account = ? AND status = 'done' ORDER BY id DESC LIMIT 20", id) };
   }
-  /** Finds spins by receipt, spin number, table code or date. */
   function rounds(q: URLSearchParams) {
     const find = (q.get('q') ?? '').trim();
     let where = 'id < ?', args: (string | number)[] = [page(q)], receipt: string | null = null;
@@ -150,12 +148,12 @@ export function createAdmin(x: { store: Store; games: Games; desk: Desk; log: Lo
     if (req.method !== 'GET' && req.headers.origin !== `http://${req.headers.host}`) throw new GameError('Not allowed', 403);
     if (route === 'POST /api/login') return login(req, res);
     const me = who(req);
-    // The page refreshes itself, so only real use (not refreshing) keeps someone signed in.
     if (!req.headers['x-refresh']) store.run('UPDATE admin_sessions SET seen = ? WHERE hash = ?', Date.now(), me.hash);
     switch (route) {
       case 'GET /api/me': return { name: me.name, role: me.role, gamePort: x.gamePort() };
       case 'GET /api/overview': return overview();
       case 'GET /api/desk': return x.desk.view();
+      case 'GET /api/waiting': return x.games.waiting();
       case 'GET /api/players': return players(q);
       case 'GET /api/player': return player(int(Number(q.get('id')), 1, Number.MAX_SAFE_INTEGER));
       case 'GET /api/rounds': return rounds(q);
@@ -180,6 +178,13 @@ export function createAdmin(x: { store: Store; games: Games; desk: Desk; log: Lo
       else if (route === 'POST /api/desk/cancel') { x.desk.cancel(); store.adminDid(me.name, 'cancelled bets', ''); }
       else throw new GameError('Not found', 404);
       return x.desk.view();
+    }
+    if (route === 'POST /api/start' && me.role !== 'viewer') {
+      const code = text((await readJson(req)).code, /^[A-Z0-9]{5}$/);
+      if (x.problems.length) throw new GameError('Betting is locked. The coin record does not add up', 503);
+      x.games.start(code);
+      store.adminDid(me.name, 'started table', code);
+      return x.games.waiting();
     }
     if (me.role !== 'owner') throw new GameError('Only an owner can do this', 403);
     const b = await readJson(req);

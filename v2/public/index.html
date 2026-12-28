@@ -20,6 +20,7 @@
 
   <section id="stage" aria-label="Wheel">
     <canvas id="wheel" role="img" aria-label="Player wheel, Jote wheel and Order wheel"></canvas>
+    <button id="demo" aria-label="Add demo player" hidden>Add demo</button>
     <button id="skip" class="quiet" hidden>Skip</button>
   </section>
   <p id="message" aria-live="polite"></p>
@@ -40,7 +41,7 @@
   <form method="dialog">
     <h2>Welcome to Jote</h2>
     <ol class="how">
-      <li><b>Pick a player seat</b> The house plays the empty ones.</li>
+      <li><b>Pick a player seat</b> You need at least 2 players. Alone? Add a demo player.</li>
       <li><b>Pick a chip and bet</b> Everyone at the table bets the same.</li>
       <li><b>Watch the three wheels</b> They show who gets paid, in what order, and how much.</li>
     </ol>
@@ -58,13 +59,14 @@
   <h3>My player</h3>
   <form id="profileForm"><label for="myName">Name</label>
     <div class="row"><input id="myName" maxlength="16" autocomplete="nickname"><button>Save</button></div></form>
-  <h3>Play with friends</h3>
-  <p>The house plays every empty seat, so you can always play alone.</p>
+  <h3>Play with others</h3>
+  <p>A spin starts when at least 2 players have bet. If you are alone, add a demo player. The house plays the empty seats.</p>
   <p>Your table code is <b id="code"></b></p>
   <button id="share">Share invite link</button>
   <form id="joinForm"><label for="joinCode">Join a friend's table</label>
     <div class="row"><input id="joinCode" maxlength="5" autocapitalize="characters" autocomplete="off" placeholder="5 letters"><button>Join</button></div></form>
-  <button id="leave">Go to my own table</button>
+  <button id="find">Find other players</button>
+  <button id="leave">New private table</button>
   <p class="error" id="menuError" aria-live="polite"></p>
   <h3>More</h3>
   <button data-open="receipts">My receipts</button>

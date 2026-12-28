@@ -12,7 +12,7 @@ export type Bet = {
   stake: number; mult: number; payout: number; status: 'open' | 'done' | 'refunded'; created: number;
 };
 export type Round = { id: number; code: string; server_seed: string; client_seed: string; result: string; created: number; draw: number };
-export type Table = { code: string; stake: number; server_seed: string; deadline: number; last_round: number | null; active: number; draw: number };
+export type Table = { code: string; stake: number; server_seed: string; deadline: number; last_round: number | null; active: number; open: number; draw: number };
 
 export class GameError extends Error {
   status: number;
@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS ledger(
   hash TEXT NOT NULL, UNIQUE(reason, ref)) STRICT;
 CREATE TABLE IF NOT EXISTS tables(
   code TEXT PRIMARY KEY, stake INTEGER NOT NULL, server_seed TEXT NOT NULL, deadline INTEGER NOT NULL DEFAULT 0,
-  last_round INTEGER, active INTEGER NOT NULL, draw INTEGER NOT NULL DEFAULT 0) STRICT;
+  last_round INTEGER, active INTEGER NOT NULL, draw INTEGER NOT NULL DEFAULT 0,
+  open INTEGER NOT NULL DEFAULT 1) STRICT;
 CREATE TABLE IF NOT EXISTS seats(
   code TEXT NOT NULL REFERENCES tables(code), seat INTEGER NOT NULL CHECK(seat BETWEEN 1 AND 4),
   account INTEGER NOT NULL UNIQUE REFERENCES accounts(id), skips INTEGER NOT NULL DEFAULT 0,
@@ -84,6 +85,7 @@ export class Store {
     this.db.exec(SCHEMA);
     for (const t of ['tables', 'rounds']) // databases made before public draws
       if (!this.get('SELECT 1 FROM pragma_table_info(?) WHERE name = ?', t, 'draw')) this.db.exec(`ALTER TABLE ${t} ADD COLUMN draw INTEGER NOT NULL DEFAULT 0`);
+    if (!this.get("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'open'")) this.db.exec('ALTER TABLE tables ADD COLUMN open INTEGER NOT NULL DEFAULT 1');
     if (!this.get("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'seen'")) // databases made before the admin page
       this.tx(() => {
         for (const c of ['created', 'seen', 'blocked']) this.db.exec(`ALTER TABLE accounts ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`);
@@ -114,7 +116,6 @@ export class Store {
   }
   run(sql: string, ...args: (string | number)[]) { return this.prep(sql).run(...args); }
 
-  /** All or nothing. */
   tx<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -158,7 +159,6 @@ export class Store {
 
   paused() { return this.get<{ v: string }>("SELECT v FROM meta WHERE k = 'paused'")?.v === '1'; }
   setPaused(on: boolean) { this.run("INSERT INTO meta VALUES('paused', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", on ? '1' : '0'); }
-  /** Permanent record of what admins do. */
   adminDid(admin: string, action: string, detail: string) {
     this.run('INSERT INTO admin_log(ts,admin,action,detail) VALUES(?,?,?,?)', Date.now(), admin, action, detail);
   }
@@ -167,7 +167,6 @@ export class Store {
     return `${bet}-${createHmac('sha256', this.receiptKey).update(String(bet)).digest('hex').slice(0, 16)}`;
   }
 
-  /** Recomputes everything from the ledger. Any edit, gap or missing coin is reported. */
   audit(): string[] {
     const problems: string[] = [];
     const sums = new Map<number, number>();

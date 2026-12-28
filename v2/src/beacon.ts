@@ -1,13 +1,9 @@
 import { sha256 } from './fair.ts';
 
-/** A public source of random numbers that nobody, including the house, can predict or change. */
 export type Beacon = {
-  /** The first draw number that has not been published yet. */
   next(now: number): number;
-  /** When that draw can be read, in milliseconds. */
   time(draw: number): number;
   get(draw: number): Promise<string>;
-  /** How long to wait for a draw, in milliseconds, before the game finishes the spin by itself. */
   patience: number;
 };
 
@@ -28,7 +24,6 @@ export const drand: Beacon = {
   patience: 4000,
   next: now => Math.floor((now + 1000 - GENESIS) / PERIOD) + 2,
   time: draw => GENESIS + (draw - 1) * PERIOD + 300,
-  // Two separate companies serve the same draws. The first good answer wins.
   get: draw => Promise.any(RELAYS.map(async url => {
     const r = await fetch(`${url}/${CHAIN}/public/${draw}`, { signal: AbortSignal.timeout(4000) });
     if (!r.ok) throw new Error(`${url} answered ${r.status}`);

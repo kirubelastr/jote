@@ -1,12 +1,9 @@
-// How a wheel turns. Based on time, not on frames, so it is equally fast on every screen.
 const TAU = Math.PI * 2;
-export const TOP_SPEED = 8; // radians a second: about one and a quarter turns
+export const TOP_SPEED = 8, FIRST_SPEED = 6;
 
-/** A throw that ends exactly `need` radians further (plus whole turns): full speed within `up` seconds, then a long, soft slow-down.
- * `v0` is the speed it already has, so a turning wheel carries on without a jump. */
-export function throwWheel(v0, need, seconds, up = .5, curve = 1.8) {
+export function throwWheel(v0, need, seconds, speed = TOP_SPEED, up = .5, curve = 1.8) {
   const slow = (seconds - up) / (curve + 1), base = v0 * up / 2, share = up / 2 + slow;
-  const turns = Math.max(1, Math.round((base + TOP_SPEED * share - need) / TAU)), travel = need + turns * TAU, top = (travel - base) / share;
+  const turns = Math.max(1, Math.round((base + speed * share - need) / TAU)), travel = need + turns * TAU, top = (travel - base) / share;
   return {
     top, travel,
     at(t) {

@@ -1,4 +1,3 @@
-// Keeps the game running: restarts it after a crash or if it stops answering.
 import { fork, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
 

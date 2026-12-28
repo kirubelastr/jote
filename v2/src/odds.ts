@@ -15,10 +15,8 @@ export function permutations(a: number[]): number[][] {
   return [...out.values()];
 }
 
-/** Wheel 1: which seats get paid. */
 export const GROUPS = [[1, 2], [2, 3, 4], [1, 3], [1, 2, 4], [3, 4], [1, 4], [1, 2, 3], [2, 4], [1, 3, 4], [2, 3]];
 
-/** Wheel 3: what they get. 16 slices each; both lists add up to 600 tenths, so the players' share is the same. */
 export const PAIRS = [
   [100, 10], [16, 20], [24, 8], [10, 15], [20, 12], [8, 28], [18, 10], [10, 16],
   [50, 10], [12, 20], [28, 8], [10, 18], [20, 16], [8, 24], [16, 10], [15, 10],
@@ -29,7 +27,6 @@ export const TRIPLES = [
 ];
 export const patternsFor = (seats: number) => (seats === 2 ? PAIRS : TRIPLES);
 
-/** Chance that one seat lands on each multiplier, highest first. The order wheel makes all seats equal. */
 export function chances(): { mult: number; chance: number }[] {
   const m = new Map<number, number>([[0, 1]]);
   for (const g of GROUPS) for (const p of patternsFor(g.length)) for (const v of p) {
@@ -39,7 +36,6 @@ export function chances(): { mult: number; chance: number }[] {
   }
   return [...m].map(([mult, chance]) => ({ mult, chance })).sort((a, b) => b.mult - a.mult);
 }
-/** Exact share of stakes a seat gets back over many spins. */
 export const returned = () => chances().reduce((s, c) => s + c.chance * c.mult / 10, 0);
 
 export const MAX_MULT = 100;

@@ -18,26 +18,24 @@ export type Config = { dataDir: string; trustProxy: boolean; rateLimits: boolean
 const API_HEADERS = { ...HEADERS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
 
 const REQUEST_ID = /^[A-Za-z0-9-]{16,64}$/;
-const LOOK = /^[0-7][0-5]$/; // symbol, colour
+const LOOK = /^[0-7][0-5]$/;
 const NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.-]{0,15}$/u;
 
 export function createServer(cfg: Config) {
   mkdirSync(join(cfg.dataDir, 'backups'), { recursive: true });
   const log = new Log(join(cfg.dataDir, 'logs')), tracker = new Tracker();
   const store = new Store(join(cfg.dataDir, 'game.db'));
-  let noted = 0; // at most 60 a minute reach the database; the log file has the rest
+  let noted = 0;
   log.onProblem = (level, event, detail) => { if (noted++ < 60) store.run('INSERT INTO events(ts,level,event,detail) VALUES(?,?,?,?)', Date.now(), level, event, detail); };
   const games = new Games(store, cfg.beacon ?? drand, log);
   const desk = new Desk(store, games);
   const problems = store.audit();
   if (problems.length) log.error('LEDGER PROBLEM - betting is locked', problems.slice(0, 5).join('; '));
   const files = loadFiles(join(import.meta.dirname, '..', 'public'));
-  // An open page reloads itself when this changes, so nobody plays with an old screen after an update.
   const build = createHash('sha256').update([...files.values()].map(f => f.etag).join() + VERSION).digest('hex').slice(0, 12);
   const apiHeaders = { ...API_HEADERS, 'X-Build': build };
   const byIp = new Limiter(40, 120), byAccount = new Limiter(8, 20), guests = new Limiter(1 / 30, 10);
   const reports = new Limiter(1 / 30, 5);
-  // Visitors are told apart in the logs by a code that changes at every start, never by their address.
   const visitorKey = randomBytes(16), visitor = (ip: string) => createHmac('sha256', visitorKey).update(ip).digest('hex').slice(0, 10);
   const seen = new Map<number, number>();
   const sawPlayer = (id: number) => {
@@ -73,15 +71,17 @@ export function createServer(cfg: Config) {
     if (route === 'GET /api/receipts') return games.receipts(id);
     if (req.method !== 'POST') throw new GameError('Not found', 404);
     const b = await readJson(req);
-    if (path === '/api/problem') { // the game screen reports its own errors
+    if (path === '/api/problem') {
       if (reports.allow(String(id))) log.warn('game screen error', { player: id, text: typeof b.text === 'string' ? b.text.slice(0, 500) : '' });
       return {};
     }
     if (problems.length) throw new GameError('The game is paused for a safety check', 503);
     switch (path) {
-      case '/api/sit': return games.sit(id, b.code == null ? null : text(b.code, /^[A-Z0-9]{5}$/), b.seat == null ? null : int(b.seat, 1, 4));
+      case '/api/sit': return games.sit(id, b.code == null ? null : text(b.code, /^[A-Z0-9]{5}$/), b.seat == null ? null : int(b.seat, 1, 4), b.find === true);
       case '/api/stake': return games.setStake(id, int(b.stake, 1, 1e6));
       case '/api/bet': return games.bet(id, int(b.stake, 1, 1e6), text(b.request, REQUEST_ID));
+      case '/api/demo': return games.addDemo(id);
+      case '/api/cancel': return games.cancel(id);
       case '/api/refill': return games.refill(id);
       case '/api/profile': return games.profile(id, text(b.name, NAME), text(b.look, LOOK));
     }
@@ -96,7 +96,6 @@ export function createServer(cfg: Config) {
       if (path === '/healthz') return;
       const ms = Math.round((performance.now() - from) * 10) / 10, status = res.statusCode;
       tracker.request(status, ms);
-      // Quiet page refreshes are only counted. Everything that changes something, fails or is slow gets a line.
       if (req.method !== 'GET' || status >= 400 || ms > 500)
         log.info('request', { id: requestId, method: req.method, path: path.startsWith('/api/receipt/') ? '/api/receipt/' : path.slice(0, 100), status, ms, visitor: who && visitor(who), ...note });
     });

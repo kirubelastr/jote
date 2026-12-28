@@ -1,5 +1,3 @@
-// Measures bets and payouts over HTTP on this computer, saved to disk each time.
-// Public draws are instant here; in real play each spin also waits 1 to 5 seconds for its draw.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,11 +16,12 @@ for (const players of [1, 50]) {
   const times: number[] = [], start = performance.now();
   await Promise.all(Array.from({ length: players }, async () => {
     const { token } = await post('/api/guest', { name: 'Speed', look: '00' });
-    await post('/api/sit', {}, token);
+    const { table: { code } } = await post('/api/sit', {}, token);
     for (let i = 0; i < 2000 / players; i++) {
       const t = performance.now();
       const r = await post('/api/bet', { stake: 10, request: randomUUID() }, token);
       if (r.error) break;
+      games.start(code);
       await games.draws();
       times.push(performance.now() - t);
     }

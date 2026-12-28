@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { newSeed } from './fair.ts';
 import type { Games } from './games.ts';
 import { STAKES } from './odds.ts';
-import { type Bet, GameError, HOUSE, MINT, type Store, type Table } from './store.ts';
+import { type Bet, GameError, MINT, type Store, type Table } from './store.ts';
 
 /** The control desk: a worker chooses which of the four players play, takes the bets, prints receipts and spins.
  * It uses the same bets, ledger and random results as every other table, so nobody at the desk can choose a result. */
@@ -51,7 +51,6 @@ export class Desk {
       for (const n of players) this.store.run('INSERT INTO seats(code,seat,account) VALUES(?,?,?)', this.code, n, this.accounts[n - 1]);
       for (const n of players) {
         const id = this.accounts[n - 1];
-        // Desk players always start a bet with exactly the coins for it. Everything is in the ledger.
         const has = this.store.account(id).balance, request = randomUUID();
         if (has > stake) this.store.move(id, MINT, has - stake, 'desk-out', request);
         if (has < stake) this.store.move(MINT, id, stake - has, 'desk-in', request);
@@ -65,10 +64,7 @@ export class Desk {
       if (this.table().draw) throw new GameError('It is already spinning', 409);
       const open = this.open();
       if (!open.length) throw new GameError('There are no bets to cancel', 409);
-      for (const b of open) {
-        this.store.run("UPDATE bets SET status = 'refunded' WHERE id = ?", b.id);
-        this.store.move(HOUSE, b.account, b.stake, 'refund', String(b.id));
-      }
+      this.games.refund(open);
     });
   }
 }

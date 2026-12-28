@@ -21,7 +21,7 @@ test('house edge is between 5% and 8%, and the odds shown to players add up to i
 test('one million spins: seats equal, every slice lands equally often, house keeps about 6%', async () => {
   const N = 1_000_000, back = [0, 0, 0, 0];
   const groups = Array(10).fill(0), patterns = Array(16).fill(0);
-  await Promise.all([0, 1, 2, 3].map(async i => { // four threads, a quarter each
+  await Promise.all([0, 1, 2, 3].map(async i => {
     const [r] = await once(new Worker(join(import.meta.dirname, 'spins.ts'), { workerData: { from: i * N / 4, to: (i + 1) * N / 4 } }), 'message');
     r.back.forEach((b: number, s: number) => { back[s] += b; });
     r.groups.forEach((n: number, k: number) => { groups[k] += n; });
