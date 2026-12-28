@@ -2,6 +2,8 @@
 
 A wheel game for four players. People play online on their phones, or at a shop where a worker takes the bets and hands out printed tickets with a barcode. It uses free coins with no cash value.
 
+**Play it:** https://jote.dawn-pine-4c11.workers.dev
+
 ![Three wheels spinning](v2/docs/game-spinning.jpg)
 
 The game is in the [`v2`](v2) folder. The files next to it are the first prototype, kept only for reference.
@@ -43,7 +45,25 @@ Screenshots use sample data.
 **Money:** bets, payouts and house gain for any day.
 ![Money page](v2/docs/money.jpg)
 
-## How the parts fit together
+## Tech stack
+
+| Part | What it uses | Why |
+|---|---|---|
+| Language | TypeScript, plain JavaScript in the browser | One language everywhere. Types catch mistakes before the game runs |
+| Game screen | HTML, CSS and Canvas 2D, no framework | Small and quick to open on a cheap phone |
+| Sound | Web Audio | Clicks and tones are made in the browser. Only the cheer is a file |
+| Server online | Cloudflare Workers | Nothing to look after, close to the players, has a free plan |
+| Server on a computer | Node.js 24 | Runs the TypeScript files directly, no build step |
+| Database | SQLite, in a Cloudflare Durable Object online and in a file on a computer | Real transactions, so a bet is saved completely or not at all |
+| Fair results | HMAC-SHA256, plus public draws from drand | Anyone can check a spin afterwards |
+| Admin passwords | scrypt | Only a scrambled copy is kept |
+| Barcodes | JsBarcode, Code 128 | Works with normal shop scanners |
+| Tests | Node's own test runner, and the real Cloudflare runtime | Same rules checked in both places |
+| Going online | GitHub, then Cloudflare Workers Builds | A push to `main` puts the new version online |
+
+The running game needs no npm packages. TypeScript and Wrangler are only used to check and deploy it.
+
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -58,6 +78,51 @@ flowchart LR
 ```
 
 On a computer, the two addresses are two ports of one program and the database is a file. On Cloudflare, they are two Workers in front of one Durable Object that holds the game and its database. The game rules are the same code in both.
+
+| Folder | What is in it |
+|---|---|
+| `v2/src` | The game rules, coins, tickets, reports and admin rights. The same code runs in both places |
+| `v2/cloudflare` | The two Workers and the Durable Object |
+| `v2/public` | The game screen |
+| `v2/admin` | The admin screen |
+| `v2/scripts` | Start, add an admin, check every coin, speed test |
+| `v2/test`, `v2/cloudflare/test` | The tests |
+| `wrangler.jsonc`, `admin-site` | Settings Cloudflare uses to build the game and the admin site from GitHub |
+
+The game and the admin site go online as two separate Workers. A problem with one build does not stop the other. The admin Worker has no database of its own: it uses the one inside the game, so `jote` must be online first.
+
+## Database
+
+The game makes its own tables on the first start. There is no database to set up and no database password, because the database has no address on the internet. Only the two Workers can reach it.
+
+```mermaid
+erDiagram
+  accounts ||--o{ sessions : "signs in with"
+  accounts ||--o{ bets : places
+  accounts ||--o| seats : "sits in"
+  accounts ||--o{ ledger : "coins from and to"
+  tables ||--o{ seats : has
+  tables ||--o{ rounds : spins
+  rounds ||--o{ bets : settles
+  bets ||--o| ticket_payouts : "paid at the desk"
+  admins ||--o{ admin_sessions : "signs in with"
+```
+
+| Table | What it keeps |
+|---|---|
+| `accounts` | Players, the house, and the source of free coins, each with a balance |
+| `ledger` | Every movement of coins. Each line is chained to the one before |
+| `tables`, `seats` | Open tables and who sits where |
+| `rounds` | Each spin: its result and the numbers needed to check it |
+| `bets` | Each bet: seat, amount, prize and state |
+| `ticket_payouts` | Paper tickets that were paid, once each |
+| `sessions`, `admin_sessions` | Who is signed in. Only a hash of each key is kept |
+| `admins`, `approvals` | Admins, their roles, and changes waiting for a second owner |
+| `admin_log` | Everything admins did |
+| `events` | Warnings and errors |
+| `meta` | Settings such as the ticket signing key |
+
+The database itself refuses to change or delete lines in `ledger`, `ticket_payouts` and `admin_log`, and refuses to change a finished bet. Amounts are whole coins, never decimals.
 
 ## How one spin works
 
