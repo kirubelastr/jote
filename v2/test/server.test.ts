@@ -205,9 +205,9 @@ test('no login, no play; bad bets take nothing', async () => {
 test('old results are listed, newest first', async () => {
   const { t } = await seated();
   let r;
-  for (let i = 0; i < 14; i++) r = await bet(t);
+  for (let i = 0; i < 52; i++) r = await bet(t);
   const { history, last } = r!.body.table;
-  assert.equal(history.length, 12);
+  assert.equal(history.length, 50);
   assert.deepEqual(history[0], { id: last.id, seats: last.seats, mults: last.mults });
   assert.ok(history.every((h: any, i: number) => !i || h.id < history[i - 1].id));
 });

@@ -215,9 +215,8 @@ export class Wheels {
     return new Promise(done => {
       const start = performance.now();
       let ended = false;
-      const end = () => { if (ended) return; ended = true; clearTimeout(timer); this.skip = null; fn(1); done(); };
+      const end = () => { if (ended) return; ended = true; clearTimeout(timer); fn(1); done(); };
       const timer = setTimeout(end, ms + 250);
-      this.skip = end;
       const step = now => { if (ended) return; const t = (now - start) / ms; if (t >= 1) return end(); fn(Math.max(0, t)); requestAnimationFrame(step); };
       requestAnimationFrame(step);
     });

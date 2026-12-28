@@ -47,7 +47,7 @@ To put this version online, run it behind an HTTPS proxy and see `.env.example`.
 
 ## On Cloudflare
 
-You need a Cloudflare account. You do not need a separate database or any API key: the database is inside the game's Durable Object and is made on the first start.
+You need a Cloudflare account. You do not need a separate database or any API key: the database is inside the game's Durable Object and is made on the first start. Cloudflare's D1 page stays empty. To see the tables, open Durable Objects, `jote_Jote`, Data Studio. Only look there: a change made by hand breaks the coin records. Cloudflare can restore this database to any time in the last 30 days.
 
     npm install
     npx wrangler login                sign in to your own account

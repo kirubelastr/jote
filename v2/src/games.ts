@@ -22,6 +22,7 @@ export class Games {
   private log?: Logger;
   private localUntil = 0;
   private jobs = new Map<number, Promise<void>>();
+  private past = new Map<string, { seed: string; list: { id: number; seats: number[]; mults: number[] }[] }>();
   constructor(store: Store, beacon: Beacon, log?: Logger) { this.store = store; this.beacon = beacon; this.log = log; }
 
   private table(code: string) { return this.store.get<Table>('SELECT * FROM tables WHERE code = ?', code); }
@@ -57,9 +58,19 @@ export class Games {
           return s ? { name: s.name, look: s.look, me: s.account === id, ready: ready.has(s.account) } : null;
         }),
         last: round && this.roundView(round, id),
-        history: this.store.all<Round>('SELECT id, result FROM rounds WHERE code = ? ORDER BY id DESC LIMIT 12', t.code)
-          .map(r => { const { seats, mults } = JSON.parse(r.result) as Result; return { id: r.id, seats, mults }; }),
+        history: this.history(t),
       };
+  }
+
+  /** Read again only after a spin, which always changes the table's secret. Every open page asks for this every few seconds. */
+  private history(t: Table) {
+    const known = this.past.get(t.code);
+    if (known?.seed === t.server_seed) return known.list;
+    const list = this.store.all<Round>('SELECT id, result FROM rounds WHERE code = ? ORDER BY id DESC LIMIT 50', t.code)
+      .map(r => { const { seats, mults } = JSON.parse(r.result) as Result; return { id: r.id, seats, mults }; });
+    this.past.delete(t.code); this.past.set(t.code, { seed: t.server_seed, list });
+    if (this.past.size > 500) this.past.delete(this.past.keys().next().value!);
+    return list;
   }
 
   private roundView(r: Round, id: number) {

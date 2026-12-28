@@ -145,12 +145,14 @@ function render() {
   const key = t.code + old.map(h => h.id).join();
   if (render.key !== key) {
     render.key = key;
+    const place = $('results').scrollTop;
     $('results').replaceChildren(...(old.length ? [] : [el('li', 'first', 'Results of earlier spins appear here')]), ...old.map(h => {
       const li = el('li');
       li.append(...[1, 2, 3, 4].map(n => { const at = h.seats.indexOf(n); const cell = el('span'); cell.append(el('b', at < 0 ? 'none' : h.mults[at] > 10 ? 'more' : h.mults[at] < 10 ? 'less' : '', at < 0 ? '' : times(h.mults[at]))); return cell; }));
       li.setAttribute('aria-label', h.seats.map((s, i) => `player ${s} got ${times(h.mults[i])}`).join(', '));
       return li;
     }));
+    $('results').scrollTop = place;
   }
   $('stakes').replaceChildren(...odds.stakes.map(v => {
     const b = el('button', '', num(v));
@@ -178,23 +180,21 @@ async function show(round) {
   playing = round;
   const mine = round.bets.find(b => b.me);
   if (mine) coins(state.balance - mine.payout);
-  say(''); render(); if (!wheel.loose) sounds.start(); $('skip').hidden = false;
+  say(''); render(); if (!wheel.loose) sounds.start();
   try {
-    let skipped = false;
-    $('skip').onclick = () => { skipped = true; wheel.skip?.(); };
     const names = [round.seats.length === 4 ? 'All four players get paid' : `Players ${round.seats.slice().sort().join(', ')} get paid`, `Order: ${round.seats.join(' › ')}`, 'And the prizes are'];
     const three = wheels(odds, round);
     for (const [i, w] of three.entries()) {
       say(w.title);
-      await wheel.spin(i, w.slices, w.at, skipped ? 0 : SECONDS[i]);
+      await wheel.spin(i, w.slices, w.at, SECONDS[i]);
       beep(520 + i * 130, 160, .08);
       say(names[i]);
-      if (!skipped) await wheel.reveal(i, SHOW[i]);
+      await wheel.reveal(i, SHOW[i]);
       if (i === 0) { wheel.set(1, three[1].slices); wheel.set(2, three[2].slices); }
-      if (!skipped && i < 2) await wait(PAUSE);
+      if (i < 2) await wait(PAUSE);
     }
   } finally {
-    $('skip').hidden = true; spinning = false; shown = round.id;
+    spinning = false; shown = round.id;
   }
   if (mine) mine.payout > mine.stake ? sounds.win(mine.mult >= 28) : mine.payout ? sounds.part() : sounds.lose();
   const best = watching ? Math.max(0, ...round.bets.map(b => b.mult)) : 0;

@@ -38,14 +38,13 @@
 
   <section id="stage" aria-label="Wheel">
     <canvas id="wheel" role="img" aria-label="Player wheel, Jote wheel and Order wheel"></canvas>
-    <button id="skip" class="quiet" hidden>Skip</button>
   </section>
   <p id="message" aria-live="polite"></p>
 
   <section id="board" aria-label="Players and results">
     <ol id="seats"></ol>
     <div id="strip"><h2>Previous spins</h2><span id="count"></span></div>
-    <ol id="results"></ol>
+    <ol id="results" tabindex="0" aria-label="Previous spins"></ol>
   </section>
 
   <footer>
