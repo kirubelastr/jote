@@ -364,7 +364,7 @@ async function boot() {
     if (stale && !spinning && !wheel.loose && !document.querySelector('dialog[open]')) return location.reload();
     remember();
     const t = state?.table;
-    await wait(watching ? (t?.draw ? 300 : 800) : document.hidden ? 5000 : t?.draw ? 300 : t?.spinsIn != null ? 700 : t?.seats.some(s => s?.ready) ? 800 : t?.seats.filter(Boolean).length > 1 ? 1200 : 3000);
+    await wait(watching ? (t?.draw ? 300 : 1500) : document.hidden ? 5000 : t?.draw ? 300 : t?.spinsIn != null ? 700 : t?.seats.some(s => s?.ready) ? 800 : t?.seats.filter(Boolean).length > 1 ? 1200 : 3000);
     await refresh();
   }
 }

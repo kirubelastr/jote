@@ -10,6 +10,16 @@ Phone browser ──HTTPS──> Proxy (Caddy / Cloudflare) ──> Supervisor �
                                                                           └─> drand public draws (optional extra)
 ```
 
+The same game on Cloudflare:
+
+```
+Phone browser ──> Worker "jote" ────────┐ files, size and speed limits
+                                       ├──> Durable Object "Jote": the whole game and its SQLite database
+Admin browser ──> Worker "jote-admin" ─┘    one alarm starts the next spin or clean-up
+```
+
+`src/app.ts` is the game without a web server or disk. `src/server.ts` runs it on a computer, `cloudflare/game.ts` runs it on Cloudflare.
+
 ## Rules the design must never break
 
 | Rule | How it is enforced |
@@ -17,6 +27,7 @@ Phone browser ──HTTPS──> Proxy (Caddy / Cloudflare) ──> Supervisor �
 | The browser never decides a result | It sends only seat, bet and a request id. Extra fields are ignored |
 | Coins cannot appear or vanish | `Store.move` is the only way coins move, always from one account to another |
 | A bet is charged once and paid once | Unique request id per bet; unique ledger line per payout |
+| A paper ticket is paid once | Its code carries a secret signature, and the list of paid tickets allows each one a single time |
 | No half-finished bet | Bet, result and payout are saved in database transactions, flushed to disk |
 | Nobody can go below zero | Checked in the update and again by the database |
 | The house can always pay | A bet is refused unless the house can cover the top prize on every open bet |
@@ -33,10 +44,15 @@ Phone browser ──HTTPS──> Proxy (Caddy / Cloudflare) ──> Supervisor �
 | `src/beacon.ts` | Reads public draws from drand |
 | `src/store.ts` | Database, ledger, audit |
 | `src/games.ts` | Tables, seats, bets, spins, receipts |
-| `src/server.ts` | The game's web server: sign-in, limits, timers, backups |
+| `src/app.ts` | The whole game behind one door: player sign-in, limits, routes |
+| `src/server.ts` | Runs it on a computer: web servers, timers, backups |
+| `src/node-db.ts` | SQLite in a file |
+| `cloudflare/` | Runs it on Cloudflare: the two Workers, the Durable Object, their tests |
 | `src/http.ts` | Shared web parts: headers, input checks, files |
 | `src/desk.ts` | Control desk: a worker takes bets for four players, prints receipts and spins |
-| `src/admin.ts` | Admin web server: sign-in, roles, reports |
+| `src/tickets.ts` | Checks paper tickets and pays each one once |
+| `src/money.ts` | Coins per day, compared with the ledger |
+| `src/admin.ts` | Admin side: sign-in, roles, reports, approvals |
 | `src/log.ts`, `src/tracker.ts` | Log files, live health numbers |
 | `admin/` | Admin screen. `barcode.js` is JsBarcode, copied from the first Jote |
 | `public/` | Game screen. `wheel.js` draws the three wheels, `motion.js` decides how they turn, `verify.js` repeats the server's maths in the browser |
@@ -64,9 +80,12 @@ Coins and receipts are not on a blockchain. They are in the hash-chained ledger.
 
 ## Admin page
 
-It is a separate web server on its own port that only answers on the computer running the game. To use it from elsewhere, use a VPN or an SSH tunnel; do not put it behind the public proxy.
+It never shares an address with the game. On a computer it only answers on that computer; to use it from elsewhere, use a VPN or an SSH tunnel. On Cloudflare it has its own address, which should sit behind Cloudflare Access.
 
-- **Roles:** viewers look, cashiers also run the control desk and start waiting online tables, owners also pause betting and block players.
+- **Roles:** viewers look, cashiers also run the control desk, pay tickets and start waiting online tables, owners also pause betting and block players.
+- **No one person in control:** once two owners have signed in, making, changing or removing an owner needs both. A password made by someone else works only until its user chooses their own. Until there is a second owner, the first one controls all admins.
+- **Tickets:** a barcode scanner types the code. A ticket shows as won, lost, not spun, cancelled, already paid or not real. Paying writes who, when and how much, and that line can never be changed.
+- **Money:** any day or range up to a year: bet, paid out, house gain, online and desk apart, tickets paid and still to pay. A bet counts on the day of its spin. Every amount is compared with the ledger. The demo player's coins are shown but not counted. The house balance does include them.
 - **No power over results:** there is no way to choose a result or change a player's balance. Control desk players are topped up to exactly their bet from the mint and emptied before the next one, all in the ledger.
 - **Sign-in:** passwords are stored as scrypt hashes, five tries then a wait, sessions end after 8 hours or 30 minutes without use. Requests from other websites or host names are refused.
 - **Record:** every sign-in and action goes to an append-only table.
@@ -82,10 +101,13 @@ It is a separate web server on its own port that only answers on the computer ru
 - **Server crashes:** the supervisor restarts it, and bets left open are spun within about a second.
 - **drand is down or slow:** the server tries two relays for 4 seconds, then finishes with the built-in randomizer. For the next minute it does not wait at all, then it tries again.
 - **Ledger does not add up at start:** all betting is locked until someone looks at it (`npm run audit-ledger`).
+- **Cloudflare restarts the game:** the Worker asks again, and the alarm carries on with waiting spins. At each start the newest 500 ledger lines are checked; an owner can check every coin on the Today page.
 - **Disk is lost:** restore the newest file in `data/backups`. Copy backups to another machine too.
 
 ## Limits to know about
 
-- One server process and one database file. To grow past one machine, move `store.ts` to PostgreSQL.
+- All coins come from one house, so one process (or one Durable Object) handles every bet.
+- Whoever controls the computer, or the Cloudflare account, controls the program itself. Approvals protect against admins, not against that person. Protect that account with two-step sign-in and give it to as few people as possible.
+- Results cannot be predicted by players or admins, but the odds and the way results are made are public on purpose: that is how players can check the game is fair.
 - Guests sign in with a key kept in their browser. Clearing the browser loses the account.
 - There are no payments. Real-money play needs a licence, identity and age checks, and an outside security review first.

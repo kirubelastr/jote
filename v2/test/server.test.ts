@@ -244,11 +244,13 @@ test('no secrets leak: the next secret is hidden, the last one matches its promi
 
 test('the result waits for a public draw: no late bets, and the draw is part of the result', async () => {
   const a = await seated(), b = await seated(a.table.code);
+  beacon.hold = true;
   await place(a.t);
   app.games.start(a.table.code);
   const waiting = (await call('me', undefined, b.t)).body.table;
   assert.ok(waiting.draw > 0 && waiting.last === null);
   assert.equal((await place(b.t)).status, 409, 'betting is closed once the draw is chosen');
+  beacon.hold = false;
   await app.games.draws();
   const last = (await call('me', undefined, a.t)).body.table.last;
   assert.equal(last.draw, waiting.draw);
@@ -346,7 +348,7 @@ test('floods and mass account creation are slowed down', async t => {
 });
 
 test('killed in the middle of betting: no confirmed bet lost, open bets finish after restart', async () => {
-  const data = mkdtempSync(join(tmpdir(), 'jote-crash-')), port = 18_431, url = `http://127.0.0.1:${port}/api/`;
+  const data = mkdtempSync(join(tmpdir(), 'jote-crash-')), port = 10_000 + process.pid % 10_000, url = `http://127.0.0.1:${port}/api/`;
   const env = { ...process.env, PORT: String(port), DATA_DIR: data };
   const child = fork(join(import.meta.dirname, 'child.ts'), { silent: true, env });
   for (let i = 0; i < 100; i++) if (await fetch(url + 'odds').then(() => true, () => new Promise(r => setTimeout(() => r(false), 100)))) break;

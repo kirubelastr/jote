@@ -3,12 +3,23 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env scripts/supervisor.ts",
     "test": "node --test --test-reporter=spec \"test/*.test.ts\"",
     "admin": "node --env-file-if-exists=.env scripts/admin.ts",
     "speed": "node scripts/speed.ts",
-    "audit-ledger": "node --env-file-if-exists=.env scripts/audit.ts"
+    "audit-ledger": "node --env-file-if-exists=.env scripts/audit.ts",
+    "types": "tsc && wrangler types worker-configuration.d.ts && tsc -p cloudflare",
+    "cloud:test": "node --test --test-reporter=spec \"cloudflare/test/*.test.ts\"",
+    "cloud:deploy": "wrangler deploy && wrangler deploy -c wrangler.admin.jsonc",
+    "cloud:owner": "node scripts/cloud-owner.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2",
+    "wrangler": "4.177.0"
   }
 }

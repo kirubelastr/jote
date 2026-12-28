@@ -8,8 +8,9 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
 import { saveAdmin } from '../src/admin.ts';
+import { HEADERS } from '../src/http.ts';
 import { createServer } from '../src/server.ts';
-import { Store } from '../src/store.ts';
+import { openStore } from '../src/node-db.ts';
 import { fakeBeacon } from './fake.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'jote-admin-'));
@@ -47,7 +48,7 @@ const bet = (t: string) => play('bet', { stake: 10, request: randomUUID() }, t);
 const start = async (t: string) => { app.games.start((await play('me', undefined, t)).body.table.code); await app.games.draws(); };
 
 test('nothing is shown without signing in, and the game port has no admin', async () => {
-  for (const p of ['me', 'overview', 'players', 'player?id=3', 'rounds', 'events', 'actions']) assert.equal((await admin(p)).status, 401, p);
+  for (const p of ['me', 'bets', 'bet?id=1', 'money', 'ticket?code=1', 'control', 'admins', 'overview', 'players', 'player?id=3', 'rounds', 'events', 'actions']) assert.equal((await admin(p)).status, 401, p);
   for (const p of ['pause', 'block']) assert.equal((await admin(p, { body: { on: true, id: 3 } })).status, 401, p);
   assert.equal((await play('overview')).status, 401);
   assert.equal((await fetch(game.replace('/api/', '/admin.js'))).status, 404);
@@ -169,6 +170,7 @@ test('the numbers add up, and spins are found by receipt, number, table and date
   await bet(p.t); await start(p.t);
   await new Promise(r => setTimeout(r, 2100));
   const o = (await admin('overview', { cookie })).body, sum = app.store.get<any>("SELECT count(*) n, sum(stake) s, sum(payout) p FROM bets WHERE status = 'done'")!;
+  assert.equal(app.store.get("SELECT 1 FROM bets b JOIN accounts a ON a.id = b.account WHERE a.kind = 'demo'"), undefined);
   const total = o.days.reduce((s: any, d: any) => ({ n: s.n + d.bets, s: s.s + d.staked, p: s.p + d.paid }), { n: 0, s: 0, p: 0 });
   assert.deepEqual(total, { ...sum });
   assert.equal(o.house.sinceStart, sum.s - sum.p);
@@ -193,18 +195,172 @@ test('logs are written, and hold no passwords, keys, secrets or addresses', asyn
   assert.ok(app.store.get("SELECT 1 FROM events WHERE event = 'game screen error'"));
 });
 
+test('an owner adds, resets and removes admins; nobody else can, and not themselves', async () => {
+  const boss = await signIn('boss'), desk = await signIn('desk');
+  assert.equal((await admin('admins', { body: { name: 'marta', role: 'cashier' }, cookie: desk })).status, 403);
+  assert.equal((await admin('admins', { cookie: desk })).status, 404);
+  for (const body of [{ name: 'x', role: 'viewer' }, { name: 'marta', role: 'king' }]) assert.equal((await admin('admins', { body, cookie: boss })).status, 400);
+  const first = (await admin('admins', { body: { name: 'Marta', role: 'cashier' }, cookie: boss })).body.password;
+  const cookie = (await admin('login', { body: { name: 'marta', password: first } })).cookie.split(';')[0];
+  assert.deepEqual([(await admin('me', { cookie })).body.role, (await admin('desk', { cookie })).status], ['cashier', 403], 'nothing works before they choose their own password');
+  const second = (await admin('admins', { body: { name: 'marta', role: 'viewer' }, cookie: boss })).body.password;
+  assert.equal((await admin('me', { cookie })).status, 401, 'a new password signs them out');
+  assert.equal((await admin('login', { body: { name: 'marta', password: first } })).status, 401);
+  assert.equal((await admin('login', { body: { name: 'marta', password: second } })).status, 200);
+  for (const path of ['admins', 'admins/remove']) assert.equal((await admin(path, { body: { name: 'boss', role: 'viewer' }, cookie: boss })).status, 409);
+  assert.equal((await admin('admins/remove', { body: { name: 'marta' }, cookie: boss })).status, 200);
+  assert.equal((await admin('login', { body: { name: 'marta', password: second } })).status, 401);
+  const all = JSON.stringify([(await admin('admins', { cookie: boss })).body, (await admin('actions', { cookie: boss })).body]);
+  assert.ok(!all.includes(first) && !all.includes(second) && !all.includes('marta","role'));
+});
+
+async function own(name: string, first: string) {
+  let cookie = (await admin('login', { body: { name, password: first } })).cookie.split(';')[0];
+  const next = randomBytes(9).toString('hex');
+  for (const body of [{ old: first, next: 'short' }, { old: first, next: first }]) assert.equal((await admin('password', { body, cookie })).status, 400);
+  assert.equal((await admin('password', { body: { old: 'wrong', next }, cookie })).status, 409);
+  assert.equal((await admin('password', { body: { old: first, next }, cookie })).status, 200);
+  assert.equal((await admin('me', { cookie })).status, 401, 'signed out everywhere');
+  assert.equal((await admin('login', { body: { name, password: first } })).status, 401);
+  cookie = (await admin('login', { body: { name, password: next } })).cookie.split(';')[0];
+  assert.equal((await admin('overview', { cookie })).status, 200);
+  return cookie;
+}
+
+test('once there are two owners, no owner alone can make, change or remove an owner', async () => {
+  const boss = await signIn('boss'), ask = (path: string, body: object, cookie = boss) => admin(path, { body, cookie });
+  const almaz = await own('almaz', (await ask('admins', { name: 'almaz', role: 'owner' })).body.password);
+  assert.ok((await ask('admins', { name: 'kebede', role: 'viewer' })).body.password, 'others still need one owner');
+  for (const [path, body] of [['admins', { name: 'kebede', role: 'owner' }], ['admins', { name: 'almaz', role: 'viewer' }], ['admins', { name: 'spare', role: 'owner' }], ['admins/remove', { name: 'almaz' }]] as const) {
+    assert.deepEqual((await ask(path, body)).body, { waiting: true });
+    assert.equal((await ask(path, body)).status, 409, 'asked once');
+    const { asked, list } = (await admin('admins', { cookie: almaz })).body;
+    assert.equal(list.find((a: any) => a.name === 'almaz').role, 'owner', 'nothing changed yet');
+    assert.equal((await ask('approve', { id: asked[0].id, yes: true })).status, 403, 'not by the one who asked');
+    assert.equal((await ask('approve', { id: asked[0].id, yes: true }, await signIn('desk'))).status, 403);
+    assert.equal((await ask('approve', { id: asked[0].id, yes: false }, almaz)).status, 200);
+    assert.equal((await ask('approve', { id: asked[0].id, yes: true }, almaz)).status, 409, 'answered once');
+  }
+  await ask('admins', { name: 'spare', role: 'owner' });
+  const { asked } = (await admin('admins', { cookie: almaz })).body, both = await Promise.all([1, 2].map(() => ask('approve', { id: asked[0].id, yes: true }, almaz)));
+  assert.deepEqual(both.map(r => r.status).sort(), [200, 409]);
+  assert.match(both.find(r => r.status === 200)!.body.password, /^\w{5}(-\w{5}){3}$/);
+  for (const name of ['spare', 'almaz']) {
+    await ask('admins/remove', { name });
+    const id = (await admin('admins', { cookie: almaz })).body.asked[0].id;
+    assert.equal((await ask('approve', { id, yes: true }, almaz)).status, 200);
+  }
+  assert.equal((await admin('me', { cookie: almaz })).status, 401);
+  assert.equal((await ask('admins/remove', { name: 'kebede' })).status, 200);
+});
+
+test('tickets: scanned, paid exactly once, and false or losing ones never', async () => {
+  const cookie = await signIn('desk'), viewer = await signIn('helper'), look = async (code: string) => (await admin('ticket?code=' + encodeURIComponent(code), { cookie })).body;
+  const pay = (code: string, c = cookie) => admin('ticket/pay', { body: { code }, cookie: c });
+  const handed = () => app.store.get<{ n: number; s: number }>('SELECT count(*) n, coalesce(sum(amount), 0) s FROM ticket_payouts')!;
+  let won = '', lost = '';
+  while (!won || !lost) {
+    const { bets } = (await admin('desk/bets', { body: { players: [1, 2], stake: 10 }, cookie })).body;
+    assert.equal((await look(bets[0].receipt)).state, 'open'); assert.equal((await pay(bets[0].receipt)).status, 409);
+    await admin('desk/spin', { body: {}, cookie }); await app.games.draws();
+    for (const b of app.desk.view().last!.bets) if (b.payout) won = b.receipt; else lost = b.receipt;
+  }
+  const t = await look(` ${won.toUpperCase()} `), earlier = handed();
+  assert.deepEqual([t.state, t.number, t.amount], ['won', Number(won.split('-')[0]), t.mult]);
+  assert.equal((await pay(won, viewer)).status, 403);
+  const all = await Promise.all(Array.from({ length: 10 }, () => pay(won)));
+  assert.equal(all.filter(r => r.status === 200).length, 1);
+  assert.deepEqual({ ...handed() }, { n: earlier.n + 1, s: earlier.s + t.amount });
+  assert.deepEqual([(await look(won)).state, (await look(won)).paidBy], ['paid', 'desk']);
+  assert.equal((await look(lost)).state, 'lost'); assert.equal((await pay(lost)).status, 409);
+  const forged = won.slice(0, -1) + (won.endsWith('0') ? '1' : '0');
+  assert.deepEqual(await look(forged), { state: 'false' }); assert.equal((await pay(forged)).status, 409);
+  for (const bad of ['', won.split('-')[0], "1-' OR 1=1"]) assert.equal((await admin('ticket?code=' + encodeURIComponent(bad), { cookie })).status, 400);
+  assert.throws(() => app.store.db.exec('UPDATE ticket_payouts SET amount = 1'), /append-only/); assert.throws(() => app.store.db.exec('DELETE FROM ticket_payouts'), /append-only/);
+  const back = (await admin('desk/bets', { body: { players: [4], stake: 50 }, cookie })).body.bets[0].receipt;
+  await admin('desk/cancel', { body: {}, cookie });
+  assert.deepEqual([(await look(back)).state, (await look(back)).amount, (await pay(back)).status, (await pay(back)).status], ['refund', 50, 200, 409]);
+  const bets = async (q: string) => (await admin('bets?' + q, { cookie })).body, number = Number(won.split('-')[0]);
+  const row = (await bets('q=' + number)).find((b: any) => b.id === number), d = (await admin('bet?id=' + number, { cookie })).body;
+  assert.deepEqual(d.moves.map((m: any) => [m.reason, m.amount]), [['stake', 10], ['payout', t.amount]]); assert.equal(row.tx, d.moves[0].id); assert.equal(d.paid.admin, 'desk');
+  for (const m of d.moves) assert.ok((await bets('q=' + m.id)).some((b: any) => b.id === number), 'found by transaction number');
+  assert.ok((await bets('q=' + d.round)).some((b: any) => b.id === number), 'found by spin');
+  for (const [state, ok] of [['won', (b: any) => b.payout > 0], ['lost', (b: any) => b.status === 'done' && !b.payout], ['cancelled', (b: any) => b.status === 'refunded'], ['paid', (b: any) => b.paidAt], ['unpaid', (b: any) => b.kind === 'desk' && !b.paidAt && (b.payout || b.status === 'refunded')]] as const) { const list = await bets('where=desk&state=' + state); assert.ok(list.length && list.every(ok), state); }
+  const day = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  assert.ok((await bets(`from=${day}&to=${day}`)).length); assert.equal((await bets('to=2020-01-01')).length, 0);
+  for (const bad of ['state=x', 'where=constructor', 'from=2026-02-30']) assert.equal((await admin('bets?' + bad, { cookie })).status, 400, bad);
+  assert.equal((await admin('bet?id=999999', { cookie })).status, 404);
+  assert.ok(!JSON.stringify([row, d, await bets('')]).includes(won.split('-')[1]), 'the secret part of a ticket is never listed');
+  const p = await player(); await bet(p.t); await start(p.t);
+  assert.ok((await bets('where=online&q=SAR')).some((b: any) => b.account === p.id));
+  const online = (await play('receipts', undefined, p.t)).body[0].receipt;
+  assert.equal((await look(online)).state, 'online'); assert.equal((await pay(online)).status, 409);
+});
+
+test('money report: every day adds up to the coin, also at midnight, with the demo player kept apart', async () => {
+  const { Money } = await import('../src/money.ts'), path = join(dir, 'money.db'), s = openStore(path), DAY = 86_400_000, clock = 180;
+  const player = s.session(s.newGuest('Old', '00'))!, demo = Number(s.run("INSERT INTO accounts(kind,name) VALUES('demo','Demo')").lastInsertRowid), desk = Number(s.run("INSERT INTO accounts(kind,name) VALUES('desk','Player 1')").lastInsertRowid);
+  s.tx(() => { for (const id of [player, demo, desk]) s.move(1, id, 100_000, 'gift', String(id)); });
+  const money = new Money(s, clock), midnight = money.start(Date.now()), expect = new Map<string, any>(); let n = 0;
+  for (const at of [midnight, midnight - 1, midnight - DAY, midnight - DAY - 1, midnight - 3 * DAY + 5, midnight - 40 * DAY]) for (const [who, stake, payout] of [[player, 100, 0], [player, 50, 125], [demo, 10, 100], [desk, 400, 40]]) {
+    const round = Number(s.run("INSERT INTO rounds(code,server_seed,client_seed,result,created) VALUES('AAAAA','','','{}',?)", at).lastInsertRowid);
+    const id = Number(s.run("INSERT INTO bets(account,request,code,round,seat,stake,payout,status,created) VALUES(?,?,'AAAAA',?,1,?,?,'done',?)", who, String(++n), round, stake, payout, at - 30_000).lastInsertRowid);
+    s.tx(() => { s.move(who, 2, stake, 'stake', String(id)); if (payout) s.move(2, who, payout, 'payout', String(id)); });
+    const day = money.name(at), d = expect.get(day) ?? { spins: 0, bets: 0, staked: 0, paid: 0, deskStaked: 0, deskPaid: 0, demoStaked: 0, demoPaid: 0 }; expect.set(day, d); d.spins++;
+    if (who === demo) { d.demoStaked += stake; d.demoPaid += payout; } else { d.bets++; d.staked += stake; d.paid += payout; if (who === desk) { d.deskStaked += stake; d.deskPaid += payout; } }
+  }
+  const first = money.name(midnight - 40 * DAY), today = money.name(Date.now());
+  for (let again = 0; again < 2; again++) {
+    const r = money.report(first, today);
+    assert.equal(r.days.length, 41); assert.equal(r.correct, true);
+    for (const d of r.days) { const e = expect.get(d.day) ?? { spins: 0, staked: 0, paid: 0 }; for (const k of Object.keys(e)) assert.equal((d as any)[k], e[k], `${d.day} ${k}`); }
+    const t = r.total;
+    assert.equal(s.account(2).balance - 10_000_000, t.staked - t.paid + t.demoStaked - t.demoPaid, 'the same as the house balance');
+    assert.deepEqual({ ...r.waiting }, { n: 6, amount: 240 });
+  }
+  for (const [a, b] of [[today, first], ['2026-02-30', today], ['x', today], ['2020-01-01', today], [first, '2999-01-01']]) assert.throws(() => money.report(a, b));
+  s.db.exec('DROP TRIGGER bets_final'); s.run('UPDATE bets SET payout = payout + 1 WHERE id = 1'); money.forget();
+  assert.equal(money.report(first, today).correct, false, 'a changed amount is noticed');
+  s.db.close();
+  const cookie = await signIn('helper'), live = (await admin('money', { cookie })).body;
+  assert.deepEqual([live.days.length, live.correct], [1, true]);
+  assert.equal(live.total.handedOut, app.store.get<any>('SELECT sum(amount) n FROM ticket_payouts').n);
+});
+
+test('checking every coin finds a change, locks betting, and opens it again once it is right', async () => {
+  const cookie = await signIn('boss'), p = await player();
+  assert.equal((await admin('check', { body: {}, cookie })).body.problems, 0);
+  app.store.db.exec(`UPDATE accounts SET balance = balance + 1 WHERE id = ${p.id}`);
+  assert.equal((await admin('check', { body: {}, cookie })).body.problems, 1);
+  assert.equal((await bet(p.t)).status, 503);
+  assert.notEqual(app.store.meta('ledger_problem'), '');
+  app.store.db.exec(`UPDATE accounts SET balance = balance - 1 WHERE id = ${p.id}`);
+  assert.equal((await admin('check', { body: {}, cookie })).body.problems, 0);
+  assert.equal((await bet(p.t)).status, 200);
+  assert.equal(app.store.meta('ledger_problem'), '');
+});
+
+test('the headers Cloudflare sends with files match the ones here', () => {
+  for (const [folder, connect] of [['public', HEADERS['Content-Security-Policy']], ['admin', HEADERS['Content-Security-Policy'].replace(/connect-src[^;]*/, "connect-src 'self'")]]) {
+    const text = readFileSync(join(import.meta.dirname, '..', folder, '_headers'), 'utf8');
+    for (const [k, v] of Object.entries({ ...HEADERS, 'Content-Security-Policy': connect })) assert.ok(text.includes(`  ${k}: ${v}\n`), `${folder}: ${k}`);
+  }
+});
+
 test('guessing passwords is stopped after five tries, even with the right one', async () => {
   const codes = [];
   for (let i = 0; i < 6; i++) codes.push((await admin('login', { body: { name: 'guess', password: 'wrong' } })).status);
   assert.deepEqual(codes, [401, 401, 401, 401, 401, 429]);
+  const burst = await Promise.all(Array.from({ length: 12 }, () => admin('login', { body: { name: 'burst', password: 'wrong' } })));
+  assert.equal(burst.filter(r => r.status === 401).length, 5, 'also when all come at once');
 });
 
 test('a database from before the admin page is upgraded', () => {
-  const path = join(dir, 'old.db'), s = new Store(path), id = s.session(s.newGuest('Old', '00'))!;
+  const path = join(dir, 'old.db'), s = openStore(path), id = s.session(s.newGuest('Old', '00'))!;
   s.db.close();
   const raw = new DatabaseSync(path);
   raw.exec('DROP INDEX accounts_seen; DROP INDEX accounts_created; ALTER TABLE accounts DROP COLUMN seen; ALTER TABLE accounts DROP COLUMN blocked; ALTER TABLE accounts DROP COLUMN created; ALTER TABLE tables DROP COLUMN open'); raw.close();
-  const next = new Store(path);
+  const next = openStore(path);
   assert.ok(next.account(id).created > Date.now() - 60_000);
   assert.deepEqual([next.account(id).blocked, next.audit()], [0, []]);
   next.db.close();

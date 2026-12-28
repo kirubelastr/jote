@@ -25,6 +25,7 @@
     <h1>Jote admin</h1>
     <nav id="tabs" aria-label="Pages"></nav>
     <span id="me"></span>
+    <button id="passOpen">Change password</button>
     <button id="logout">Sign out</button>
   </header>
   <p id="alert" role="alert" hidden></p>
@@ -32,7 +33,19 @@
 </div>
 
 <dialog id="playerBox"><div id="playerBody"></div><button data-close>Close</button></dialog>
+<dialog id="betBox"><div id="betBody"></div><button data-close>Close</button></dialog>
 <dialog id="paperBox"><div id="papers"></div><div class="row noprint"><button data-close>Close</button><button class="main" id="printNow">Print</button></div></dialog>
+<dialog id="passBox">
+  <form>
+    <h2>Choose your own password</h2>
+    <p id="passText"></p>
+    <label for="oldPass">Password you have now</label><input id="oldPass" type="password" autocomplete="current-password" required>
+    <label for="newPass">New password, at least 10 letters or numbers</label><input id="newPass" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+    <label for="againPass">New password again</label><input id="againPass" type="password" autocomplete="new-password" required>
+    <p id="passError" class="error" role="alert"></p>
+    <div class="row"><button type="button" id="passClose">Cancel</button><button class="main">Save password</button></div>
+  </form>
+</dialog>
 <dialog id="confirmBox">
   <form method="dialog">
     <h2 id="confirmTitle"></h2>

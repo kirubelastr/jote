@@ -1,4 +1,3 @@
-import { DatabaseSync } from 'node:sqlite';
 import { createHmac, randomBytes } from 'node:crypto';
 import { sha256 } from './fair.ts';
 
@@ -17,6 +16,17 @@ export type Table = { code: string; stake: number; server_seed: string; deadline
 export class GameError extends Error {
   status: number;
   constructor(message: string, status = 400) { super(message); this.status = status; }
+}
+
+export type Arg = string | number;
+/** What the game needs from SQLite. Everything happens at once, without waiting, so nothing can slip in between. */
+export interface Db {
+  all(sql: string, args: Arg[]): unknown[];
+  run(sql: string, args: Arg[]): { readonly changes: number | bigint; readonly lastInsertRowid: number | bigint };
+  exec(sql: string): void;
+  /** All or nothing. */
+  tx<T>(fn: () => T): T;
+  close(): void;
 }
 
 const SCHEMA = `
@@ -58,14 +68,27 @@ CREATE INDEX IF NOT EXISTS due_tables ON tables(deadline) WHERE deadline > 0;
 CREATE INDEX IF NOT EXISTS bets_by_time ON bets(created);
 CREATE INDEX IF NOT EXISTS rounds_by_time ON rounds(created);
 CREATE TABLE IF NOT EXISTS admins(
-  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, role TEXT NOT NULL CHECK(role IN ('owner','cashier','viewer')), password TEXT NOT NULL) STRICT;
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, role TEXT NOT NULL CHECK(role IN ('owner','cashier','viewer')), password TEXT NOT NULL,
+  fresh INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE TABLE IF NOT EXISTS approvals(
+  id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, asked_by TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN ('save','remove')),
+  name TEXT NOT NULL, role TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open') STRICT;
+CREATE TABLE IF NOT EXISTS ticket_payouts(
+  bet INTEGER PRIMARY KEY REFERENCES bets(id), ts INTEGER NOT NULL, admin TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount > 0)) STRICT;
+CREATE INDEX IF NOT EXISTS ticket_payouts_by_time ON ticket_payouts(ts);
 CREATE TABLE IF NOT EXISTS admin_sessions(
   hash TEXT PRIMARY KEY, admin INTEGER NOT NULL REFERENCES admins(id), expires INTEGER NOT NULL, seen INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS admin_log(
   id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL) STRICT;
+CREATE INDEX IF NOT EXISTS admin_log_by_time ON admin_log(ts);
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, level TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL) STRICT;
 CREATE INDEX IF NOT EXISTS events_by_time ON events(ts);
+CREATE INDEX IF NOT EXISTS accounts_seen ON accounts(seen);
+CREATE INDEX IF NOT EXISTS accounts_created ON accounts(created);
+CREATE INDEX IF NOT EXISTS drawing_tables ON tables(draw) WHERE draw > 0;
+CREATE TRIGGER IF NOT EXISTS ticket_payouts_no_update BEFORE UPDATE ON ticket_payouts BEGIN SELECT RAISE(ABORT, 'ticket payouts are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS ticket_payouts_no_delete BEFORE DELETE ON ticket_payouts BEGIN SELECT RAISE(ABORT, 'ticket payouts are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS admin_log_no_update BEFORE UPDATE ON admin_log BEGIN SELECT RAISE(ABORT, 'admin log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS admin_log_no_delete BEFORE DELETE ON admin_log BEGIN SELECT RAISE(ABORT, 'admin log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON ledger BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
@@ -74,25 +97,12 @@ CREATE TRIGGER IF NOT EXISTS bets_final BEFORE UPDATE ON bets WHEN OLD.status <>
 `;
 
 export class Store {
-  db: DatabaseSync;
-  private statements = new Map<string, ReturnType<DatabaseSync['prepare']>>();
+  readonly db: Db;
   private receiptKey: string;
 
-  constructor(path: string) {
-    this.db = new DatabaseSync(path);
-    // FULL: a confirmed bet survives a crash or power cut.
-    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
-    this.db.exec(SCHEMA);
-    for (const t of ['tables', 'rounds']) // databases made before public draws
-      if (!this.get('SELECT 1 FROM pragma_table_info(?) WHERE name = ?', t, 'draw')) this.db.exec(`ALTER TABLE ${t} ADD COLUMN draw INTEGER NOT NULL DEFAULT 0`);
-    if (!this.get("SELECT 1 FROM pragma_table_info('tables') WHERE name = 'open'")) this.db.exec('ALTER TABLE tables ADD COLUMN open INTEGER NOT NULL DEFAULT 1');
-    if (!this.get("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'seen'")) // databases made before the admin page
-      this.tx(() => {
-        for (const c of ['created', 'seen', 'blocked']) this.db.exec(`ALTER TABLE accounts ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`);
-        this.db.exec("UPDATE accounts SET created = coalesce((SELECT ts FROM ledger WHERE reason = 'welcome' AND ref = CAST(accounts.id AS TEXT)), 0)");
-      });
-    this.db.exec('CREATE INDEX IF NOT EXISTS accounts_seen ON accounts(seen); CREATE INDEX IF NOT EXISTS accounts_created ON accounts(created)');
-    this.db.exec('CREATE INDEX IF NOT EXISTS drawing_tables ON tables(draw) WHERE draw > 0');
+  constructor(db: Db) {
+    this.db = db;
+    db.exec(SCHEMA);
     this.tx(() => {
       if (this.get('SELECT 1 FROM accounts WHERE id = ?', MINT)) return;
       this.run("INSERT INTO accounts(id,kind,name) VALUES(?,'mint','Mint')", MINT);
@@ -103,37 +113,17 @@ export class Store {
     this.receiptKey = this.get<{ v: string }>("SELECT v FROM meta WHERE k='receipt_key'")!.v;
   }
 
-  private prep(sql: string) {
-    let s = this.statements.get(sql);
-    if (!s) this.statements.set(sql, (s = this.db.prepare(sql)));
-    return s;
-  }
-  get<T = Record<string, unknown>>(sql: string, ...args: (string | number)[]) {
-    return this.prep(sql).get(...args) as T | undefined;
-  }
-  all<T = Record<string, unknown>>(sql: string, ...args: (string | number)[]) {
-    return this.prep(sql).all(...args) as T[];
-  }
-  run(sql: string, ...args: (string | number)[]) { return this.prep(sql).run(...args); }
-
-  tx<T>(fn: () => T): T {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      const out = fn();
-      this.db.exec('COMMIT');
-      return out;
-    } catch (e) {
-      if (this.db.isTransaction) this.db.exec('ROLLBACK');
-      throw e;
-    }
-  }
+  get<T = Record<string, unknown>>(sql: string, ...args: Arg[]) { return this.db.all(sql, args)[0] as T | undefined; }
+  all<T = Record<string, unknown>>(sql: string, ...args: Arg[]) { return this.db.all(sql, args) as T[]; }
+  run(sql: string, ...args: Arg[]) { return this.db.run(sql, args); }
+  tx<T>(fn: () => T): T { return this.db.tx(fn); }
 
   /** The only way coins move. Call inside tx(). UNIQUE(reason, ref) makes double payment impossible. */
   move(src: number, dst: number, amount: number, reason: string, ref: string) {
     if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('bad amount');
     const taken = this.run(
       "UPDATE accounts SET balance = balance - ? WHERE id = ? AND (kind = 'mint' OR balance >= ?)", amount, src, amount);
-    if (taken.changes !== 1) throw new GameError('Not enough coins', 409);
+    if (Number(taken.changes) !== 1) throw new GameError('Not enough coins', 409);
     this.run('UPDATE accounts SET balance = balance + ? WHERE id = ?', amount, dst);
     const prev = this.get<{ hash: string }>('SELECT hash FROM ledger ORDER BY id DESC LIMIT 1')?.hash ?? '';
     const ts = Date.now();
@@ -157,8 +147,11 @@ export class Store {
       sha256(token), Date.now())?.account;
   }
 
-  paused() { return this.get<{ v: string }>("SELECT v FROM meta WHERE k = 'paused'")?.v === '1'; }
-  setPaused(on: boolean) { this.run("INSERT INTO meta VALUES('paused', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", on ? '1' : '0'); }
+  paused() { return this.meta('paused') === '1'; }
+  setPaused(on: boolean) { this.setMeta('paused', on ? '1' : '0'); }
+  meta(k: string) { return this.get<{ v: string }>('SELECT v FROM meta WHERE k = ?', k)?.v ?? ''; }
+  setMeta(k: string, v: string) { this.run('INSERT INTO meta VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, v); }
+  setLedgerProblem(text: string) { this.setMeta('ledger_problem', text); }
   adminDid(admin: string, action: string, detail: string) {
     this.run('INSERT INTO admin_log(ts,admin,action,detail) VALUES(?,?,?,?)', Date.now(), admin, action, detail);
   }
@@ -167,18 +160,31 @@ export class Store {
     return `${bet}-${createHmac('sha256', this.receiptKey).update(String(bet)).digest('hex').slice(0, 16)}`;
   }
 
-  audit(): string[] {
+  /** Checks that the newest rows are in order and unchanged. Cheap enough for every start. */
+  auditNewest(rows: number): string[] {
+    const last = this.get<{ n: number | null }>('SELECT max(id) n FROM ledger')?.n ?? 0, from = Math.max(0, last - rows);
+    return this.chain(from, from ? this.get<{ hash: string }>('SELECT hash FROM ledger WHERE id = ?', from)?.hash ?? '' : '', () => {});
+  }
+  private chain(id: number, prev: string, each: (r: any) => void) {
     const problems: string[] = [];
+    for (;;) {
+      const rows = this.all<any>('SELECT * FROM ledger WHERE id > ? ORDER BY id LIMIT 2000', id);
+      if (!rows.length) return problems;
+      for (const r of rows) {
+        if (r.id !== ++id) { problems.push(`ledger row missing before ${r.id}`); id = r.id; }
+        if (r.hash !== sha256([prev, r.ts, r.src, r.dst, r.amount, r.reason, r.ref].join('|'))) problems.push(`ledger row ${r.id} changed`);
+        prev = r.hash;
+        each(r);
+      }
+    }
+  }
+  /** Recomputes every balance from the first coin on. */
+  audit(): string[] {
     const sums = new Map<number, number>();
-    let prev = '', id = 0;
-    const rows = this.db.prepare('SELECT * FROM ledger ORDER BY id').iterate() as Iterable<any>;
-    for (const r of rows) {
-      if (r.id !== ++id) { problems.push(`ledger row missing before ${r.id}`); id = r.id; }
-      if (r.hash !== sha256([prev, r.ts, r.src, r.dst, r.amount, r.reason, r.ref].join('|'))) problems.push(`ledger row ${r.id} changed`);
-      prev = r.hash;
+    const problems = this.chain(0, '', r => {
       sums.set(r.src, (sums.get(r.src) ?? 0) - r.amount);
       sums.set(r.dst, (sums.get(r.dst) ?? 0) + r.amount);
-    }
+    });
     for (const a of this.all<Account>('SELECT * FROM accounts'))
       if (a.balance !== (sums.get(a.id) ?? 0)) problems.push(`account ${a.id} balance does not match ledger`);
     const unpaid = this.get<{ n: number }>(`SELECT count(*) n FROM bets b WHERE status = 'done' AND payout > 0

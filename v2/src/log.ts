@@ -2,6 +2,7 @@ import { appendFile, appendFileSync, mkdirSync, readdirSync, rmSync, statSync } 
 import { join } from 'node:path';
 
 export type Level = 'info' | 'warn' | 'error';
+export type Logger = Pick<Log, 'info' | 'warn' | 'error' | 'onProblem'>;
 const KEEP_DAYS = 30, DAY_LIMIT = 100_000_000, FULL = 5_000_000;
 
 /** One JSON object per line, one file per day. Lines are written in batches so logging never slows a spin.

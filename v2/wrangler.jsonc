@@ -1,0 +1,18 @@
+// The game: npm run cloud:deploy
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jote",
+  "main": "cloudflare/game.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "public", "not_found_handling": "none" },
+  "durable_objects": { "bindings": [{ "name": "JOTE", "class_name": "Jote" }] },
+  "exports": { "Jote": { "type": "durable-object", "storage": "sqlite" } },
+  "ratelimits": [{ "name": "FLOOD", "namespace_id": "7101", "simple": { "limit": 600, "period": 10 } }],
+  "version_metadata": { "binding": "VERSION" },
+  // CLOCK_MINUTES: how far players' clocks are ahead of UTC (Ethiopia 180). GAME_URL: the game's address, for the admin's big screen button.
+  "vars": { "CLOCK_MINUTES": "180", "GAME_URL": "" },
+  "observability": { "enabled": true, "traces": { "enabled": true, "head_sampling_rate": 0.05 } },
+  "workers_dev": true,
+  "preview_urls": false
+}

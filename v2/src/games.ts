@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type { Beacon } from './beacon.ts';
-import type { Log } from './log.ts';
+import type { Logger } from './log.ts';
 import { type Result, newSeed, sha256, spinResult } from './fair.ts';
 import { MAX_MULT, STAKES, VERSION, payout } from './odds.ts';
 import { type Account, type Bet, GameError, HOUSE, MINT, type Round, Store, type Table } from './store.ts';
@@ -19,10 +19,10 @@ export class Games {
   store: Store;
   desk = '';
   private beacon: Beacon;
-  private log?: Log;
+  private log?: Logger;
   private localUntil = 0;
   private jobs = new Map<number, Promise<void>>();
-  constructor(store: Store, beacon: Beacon, log?: Log) { this.store = store; this.beacon = beacon; this.log = log; }
+  constructor(store: Store, beacon: Beacon, log?: Logger) { this.store = store; this.beacon = beacon; this.log = log; }
 
   private table(code: string) { return this.store.get<Table>('SELECT * FROM tables WHERE code = ?', code); }
   private seats(code: string) {
@@ -256,6 +256,16 @@ export class Games {
     this.log?.info('spin', { round, table: t.code, bets: bets.length, staked: bets.reduce((n, b) => n + b.stake, 0), publicDraw: draw > 0 });
   }
 
+  /** When something has to happen next without anyone asking, or null when all is quiet. */
+  nextWork(now = Date.now()) {
+    const s = this.store, times: number[] = [];
+    const { draw, deadline } = s.get<{ draw: number | null; deadline: number | null }>('SELECT (SELECT min(draw) FROM tables WHERE draw > 0) draw, (SELECT min(deadline) FROM tables WHERE deadline > 0) deadline')!;
+    if (draw) times.push(this.beacon.time(draw));
+    if (deadline) times.push(deadline);
+    if (s.get("SELECT 1 FROM seats WHERE code <> ? AND code IN (SELECT code FROM bets WHERE status = 'open') AND account NOT IN (SELECT account FROM bets WHERE status = 'open')", this.desk)) times.push(now + 30_000);
+    if (s.get('SELECT 1 FROM tables WHERE code <> ?', this.desk)) times.push(now + IDLE_TABLE);
+    return times.length ? Math.min(...times) : null;
+  }
   tick(now = Date.now()) {
     this.store.run(`DELETE FROM seats WHERE code <> ? AND code IN (SELECT code FROM bets WHERE status = 'open')
       AND account NOT IN (SELECT account FROM bets WHERE status = 'open')

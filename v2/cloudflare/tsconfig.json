@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": [
+      "../worker-configuration.d.ts",
+      "node"
+    ]
+  },
+  "include": [
+    "test/*.ts",
+    "*.ts",
+    "../worker-configuration.d.ts"
+  ],
+  "exclude": []
+}

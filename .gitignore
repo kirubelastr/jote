@@ -1,0 +1,35 @@
+# Installed packages and build output
+node_modules/
+dist/
+coverage/
+
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+.dev.vars*
+*.pem
+*.key
+
+# Player data, coins, backups and logs
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+logs/
+*.log
+
+# Made by Cloudflare's tool
+.wrangler/
+worker-configuration.d.ts
+
+# Editors and operating systems
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.tmp

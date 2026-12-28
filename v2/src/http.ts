@@ -1,7 +1,3 @@
-import type http from 'node:http';
-import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { GameError } from './store.ts';
 
 export class Limiter {
@@ -22,29 +18,6 @@ export class Limiter {
   }
 }
 
-const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', jpg: 'image/jpeg' };
-export type Files = Map<string, { body: Buffer; type: string; etag: string }>;
-
-/** Files are loaded once into a fixed list, so no URL can reach any other file. */
-export function loadFiles(root: string): Files {
-  const files: Files = new Map();
-  for (const f of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    if (!f.isFile()) continue;
-    const full = join(f.parentPath, f.name), body = readFileSync(full);
-    const url = '/' + full.slice(root.length + 1).replaceAll('\\', '/');
-    const type = TYPES[f.name.split('.').pop()!];
-    if (type) files.set(url.replace(/index\.html$/, ''), { body, type, etag: `"${createHash('sha256').update(body).digest('hex').slice(0, 20)}"` });
-  }
-  return files;
-}
-export function sendFile(files: Files, path: string, req: http.IncomingMessage, res: http.ServerResponse, headers: object) {
-  const file = files.get(path);
-  if (!file || (req.method !== 'GET' && req.method !== 'HEAD')) throw new GameError('Not found', 404);
-  const h = { ...headers, 'Content-Type': file.type, ETag: file.etag, 'Cache-Control': 'no-cache' };
-  if (req.headers['if-none-match'] === file.etag) res.writeHead(304, h).end();
-  else res.writeHead(200, h).end(req.method === 'HEAD' ? undefined : file.body);
-}
-
 export const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.drand.sh https://drand.cloudflare.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
@@ -62,21 +35,17 @@ export const text = (v: unknown, re: RegExp) => {
   return v;
 };
 
-export function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    if (!req.headers['content-type']?.startsWith('application/json')) return reject(new GameError('JSON only', 415));
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => {
-      if ((size += c.length) > 8192) { reject(new GameError('Too large', 413)); req.pause(); } else chunks.push(c);
-    });
-    req.on('error', reject);
-    req.on('end', () => {
-      try {
-        const v = JSON.parse(Buffer.concat(chunks).toString());
-        if (!v || typeof v !== 'object' || Array.isArray(v)) throw 0;
-        resolve(v);
-      } catch { reject(new GameError('Invalid JSON')); }
-    });
-  });
+
+/** One request, already read and checked for size. The web server or the Worker makes these. */
+export type Call = {
+  method: string; path: string; query?: string; body?: Record<string, unknown>; ip: string;
+  token?: string; cookie?: string; origin?: string; site?: string; refresh?: boolean;
+};
+export type Answer = { status: number; body: string; headers: Record<string, string> };
+export const BODY_LIMIT = 8192;
+export function parseBody(text: string) {
+  let v: unknown;
+  try { v = JSON.parse(text); } catch { /* reported below */ }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new GameError('Invalid JSON');
+  return v as Record<string, unknown>;
 }
