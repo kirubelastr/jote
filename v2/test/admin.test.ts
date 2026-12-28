@@ -342,7 +342,7 @@ test('checking every coin finds a change, locks betting, and opens it again once
 
 test('the headers Cloudflare sends with files match the ones here', () => {
   for (const [folder, connect] of [['public', HEADERS['Content-Security-Policy']], ['admin', HEADERS['Content-Security-Policy'].replace(/connect-src[^;]*/, "connect-src 'self'")]]) {
-    const text = readFileSync(join(import.meta.dirname, '..', folder, '_headers'), 'utf8');
+    const text = readFileSync(join(import.meta.dirname, '..', folder, '_headers'), 'utf8').replaceAll('\r', '');
     for (const [k, v] of Object.entries({ ...HEADERS, 'Content-Security-Policy': connect })) assert.ok(text.includes(`  ${k}: ${v}\n`), `${folder}: ${k}`);
   }
 });
