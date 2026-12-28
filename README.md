@@ -89,7 +89,9 @@ On a computer, the two addresses are two ports of one program and the database i
 | `v2/test`, `v2/cloudflare/test` | The tests |
 | `wrangler.jsonc`, `admin-site` | Settings Cloudflare uses to build the game and the admin site from GitHub |
 
-The game and the admin site go online as two separate Workers. A problem with one build does not stop the other. The admin Worker has no database of its own: it uses the one inside the game, so `jote` must be online first.
+The game and the admin site go online as two separate Workers. A problem with one build does not stop the other. The admin Worker has no database of its own: it uses the one inside the game, so `jote` must be online first. Cloudflare Access stands in front of the admin address and lets in only the emails you allow. The game address has no admin page.
+
+How to deploy the game and the admin site, together or one at a time, is in [v2/README.md](v2/README.md#on-cloudflare).
 
 ## Database
 

@@ -12,7 +12,7 @@ let me, tab = '', timer;
 async function api(path, body, quiet) {
   let r;
   try { r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { ...(body && { 'Content-Type': 'application/json' }), ...(quiet && { 'X-Refresh': '1' }) } }); }
-  catch { throw new Error('The game is not answering. Is it running?'); }
+  catch { throw new Error('No answer. Open this page again to sign in. If that does not help, check that the game is running'); }
   const data = await r.json();
   if (r.status === 401 && path !== 'login') { signedOut(); throw new Error(data.error); }
   if (!r.ok) throw new Error(data.error);
@@ -206,7 +206,7 @@ const pages = {
     const show = t => {
       const [cls, title, text, act] = TICKET[t.state](t), go = act && me.role !== 'viewer' && button(act, async () => {
         go.disabled = true;
-        try { const paid = await api('ticket/pay', { code: t.code }); out.replaceChildren(el('div', 'ticket good', el('b', '', 'Done'), el('p', '', `Ticket ${ticketNumber(paid.code)}: ${num(paid.amount)} coins. Ready for the next ticket.`))); input.value = last = ''; } catch (e) { go.disabled = false; go.before(el('p', 'error', e.message)); if (!/not answering/.test(e.message)) check(t.code); }
+        try { const paid = await api('ticket/pay', { code: t.code }); out.replaceChildren(el('div', 'ticket good', el('b', '', 'Done'), el('p', '', `Ticket ${ticketNumber(paid.code)}: ${num(paid.amount)} coins. Ready for the next ticket.`))); input.value = last = ''; } catch (e) { go.disabled = false; go.before(el('p', 'error', e.message)); if (!/^No answer/.test(e.message)) check(t.code); }
         input.focus();
       }, 'main');
       out.replaceChildren(el('div', `ticket ${cls}`, el('b', '', title), el('p', '', text), t.code ? table(['#Ticket', '#Player', '#Bet', '#Result', '#Spin', 'Time'], [[ticketNumber(t.code), t.seat, num(t.stake), t.round ? (t.mult ? times(t.mult) : 'Not picked') : '–', t.round ?? '–', when(t.created)]]) : null, go || null));

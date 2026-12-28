@@ -14,7 +14,9 @@
     "audit-ledger": "node --env-file-if-exists=.env scripts/audit.ts",
     "types": "tsc && wrangler types worker-configuration.d.ts && tsc -p cloudflare",
     "cloud:test": "node --test --test-reporter=spec \"cloudflare/test/*.test.ts\"",
-    "cloud:deploy": "wrangler deploy && wrangler deploy -c wrangler.admin.jsonc",
+    "cloud:game": "wrangler deploy",
+    "cloud:admin": "wrangler deploy -c wrangler.admin.jsonc",
+    "cloud:deploy": "npm run cloud:game && npm run cloud:admin",
     "cloud:owner": "node scripts/cloud-owner.ts"
   },
   "devDependencies": {
