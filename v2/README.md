@@ -54,6 +54,8 @@ You need a Cloudflare account. You do not need a separate database or any API ke
     npm run cloud:deploy              put the game and the admin site online
     npm run cloud:owner -- abel       make the owner "abel" and show the password once
 
+The game's `/admin` address only sends you on to the admin site. Its target is in `public/_redirects`.
+
 You get two addresses: `jote.<you>.workers.dev` for players and `jote-admin.<you>.workers.dev` for admins. The computer version and the Cloudflare version have separate players and coins.
 
 **Automatic updates from GitHub.** In the Cloudflare dashboard, open Workers & Pages, choose Create, connect this repository, and name the Worker `jote`. Leave the root directory and the build command empty, keep `npx wrangler deploy` as the deploy command and `main` as the branch. For the admin site, make a second Worker named `jote-admin` from the same repository, with the root directory `admin-site` and everything else as it is. Turn off builds for other branches in both. Put `jote` online first, because the admin site needs it. After that, each push to `main` puts the new version online by itself.
