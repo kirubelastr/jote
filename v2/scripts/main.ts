@@ -18,3 +18,4 @@ const stop = () => { server.close(() => process.exit(0)); server.closeIdleConnec
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
 process.on('message', m => { if (m === 'stop') stop(); });
+process.on('disconnect', stop);
